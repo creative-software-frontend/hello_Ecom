@@ -2,6 +2,13 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import ProductsCard from '../ProductCard/ProductsCard';
 import Spinner from '../../Shared/Spinner/Spinner';
+import {
+  PRODUCTS,
+  getApiBaseUrl,
+  normalizeProduct,
+} from '../../data/catalog';
+
+const ITEMS_PER_PAGE = 8;
 
 const Products = () => {
   const [products, setProducts] = useState([]);
@@ -9,27 +16,47 @@ const Products = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
 
-  // 🔹 Fetch products from your backend API
-  const fetchProducts = async page => {
-    try {
-      setLoading(true);
-      const response = await axios.get(
-        `${import.meta.env.VITE_API_URL}/api/products?page=${page}`
-      );
-
-      setProducts(response.data?.data || []);
-      setCurrentPage(response.data?.current_page || 1);
-      setLastPage(response.data?.last_page || 1);
-    } catch (error) {
-      console.error('Error fetching products:', error);
-      setProducts([]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // 🔹 Re-fetch when currentPage changes
   useEffect(() => {
+    const loadFallbackPage = page => {
+      const totalPages = Math.max(
+        1,
+        Math.ceil(PRODUCTS.length / ITEMS_PER_PAGE)
+      );
+      const safePage = Math.min(Math.max(1, page), totalPages);
+      const start = (safePage - 1) * ITEMS_PER_PAGE;
+      setProducts(PRODUCTS.slice(start, start + ITEMS_PER_PAGE));
+      setCurrentPage(safePage);
+      setLastPage(totalPages);
+    };
+
+    const fetchProducts = async page => {
+      const apiBase = getApiBaseUrl();
+      if (!apiBase) {
+        loadFallbackPage(page);
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        const response = await axios.get(`${apiBase}/api/products?page=${page}`);
+        const list = response?.data?.data;
+        if (Array.isArray(list)) {
+          setProducts(list.map(normalizeProduct).filter(Boolean));
+          setCurrentPage(Number(response?.data?.current_page) || 1);
+          setLastPage(Number(response?.data?.last_page) || 1);
+        } else {
+          loadFallbackPage(page);
+        }
+      } catch (error) {
+        console.error('Error fetching products, using local catalog:', error);
+        loadFallbackPage(page);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchProducts(currentPage);
   }, [currentPage]);
 
@@ -43,7 +70,7 @@ const Products = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4">
+    <div id="featured-products" className="min-h-screen bg-gray-50 py-10 px-4">
       <div className="max-w-7xl mx-auto">
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between mb-10">

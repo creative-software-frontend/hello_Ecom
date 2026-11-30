@@ -6,6 +6,13 @@ import { useCart } from '../../Context/CartContext';
 import CartDropdown from '../../Components/CartDropdown/CartDropdown';
 import axios from 'axios';
 import CheckoutModal from '../../Components/Modal/CheckoutModal';
+import {
+  PRODUCTS,
+  getApiBaseUrl,
+  handleImageError,
+  normalizeProduct,
+  resolveImageUrl,
+} from '../../data/catalog';
 
 const Navbar = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -39,14 +46,34 @@ const Navbar = () => {
       return;
     }
 
+    const searchLocally = () => {
+      const q = query.trim().toLowerCase();
+      return PRODUCTS.filter(
+        item =>
+          item.title?.toLowerCase().includes(q) ||
+          item.long_description?.toLowerCase().includes(q) ||
+          item.Category?.toLowerCase().includes(q)
+      );
+    };
+
+    const apiBase = getApiBaseUrl();
+    if (!apiBase) {
+      setSearchResults(searchLocally());
+      return;
+    }
+
     try {
       const res = await axios.post(
-        `https://admin.prothomashop.com/api/products/search?search=${query}`
+        `${apiBase}/api/products/search?search=${encodeURIComponent(query)}`
       );
-      console.log(res);
-      setSearchResults(res.data);
+      setSearchResults(
+        Array.isArray(res.data)
+          ? res.data.map(normalizeProduct).filter(Boolean)
+          : searchLocally()
+      );
     } catch (err) {
       console.error(err);
+      setSearchResults(searchLocally());
     }
   };
 
@@ -119,14 +146,10 @@ const Navbar = () => {
                     >
                       <div className="flex-shrink-0 mr-3">
                         <img
-                          src={
-                            item.image
-                              ? `${import.meta.env.VITE_API_URL}/product/${
-                                  item.image
-                                }`
-                              : '/placeholder.png'
-                          }
-                          alt={item.name}
+                          src={resolveImageUrl(item.image, 'product')}
+                          alt={item.title || item.name}
+                          referrerPolicy="no-referrer"
+                          onError={handleImageError}
                           className="w-10 h-10 rounded object-cover"
                         />
                       </div>

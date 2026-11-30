@@ -9,6 +9,7 @@ import {
   FaShoppingBag,
 } from 'react-icons/fa';
 import { useLocation } from 'react-router-dom';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const CheckoutOrder = () => {
   const location = useLocation();
@@ -33,7 +34,7 @@ const CheckoutOrder = () => {
       .toFixed(2)
   );
 
-  const delivery = parseFloat(deliveryCharge.toFixed(2));
+  const delivery = parseFloat(Number(deliveryCharge || 0).toFixed(2));
   const finalTotal = parseFloat((subtotal + delivery).toFixed(2));
 
   // Grand total from cartItems (same as subtotal in this context)
@@ -215,14 +216,10 @@ const CheckoutOrder = () => {
                     >
                       <td className="py-3 px-4">
                         <img
-                          src={
-                            item.image
-                              ? `${import.meta.env.VITE_API_URL}/product/${
-                                  item.image
-                                }`
-                              : '/placeholder.png'
-                          }
-                          alt={item.title}
+                          src={resolveImageUrl(item.image, 'product')}
+                          alt={item.title || item.name}
+                          referrerPolicy="no-referrer"
+                          onError={handleImageError}
                           className="w-16 h-16 object-cover rounded"
                         />
                       </td>

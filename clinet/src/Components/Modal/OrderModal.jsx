@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FaTimes, FaPhone, FaMapMarkerAlt, FaTruck } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const OrderModal = ({ isOpen, onClose, product }) => {
   const [formData, setFormData] = useState({
@@ -43,7 +44,8 @@ const OrderModal = ({ isOpen, onClose, product }) => {
 
     const deliveryCharge =
       formData.deliveryOption === 'inside_dhaka' ? 60 : 120;
-    const totalPrice = Number(product.price) + deliveryCharge;
+    const totalPrice =
+      Number(product.sale_price ?? product.price ?? 0) + deliveryCharge;
 
     // Prepare order data
     const orderData = {
@@ -78,12 +80,10 @@ const OrderModal = ({ isOpen, onClose, product }) => {
         {/* Product Info */}
         <div className="p-5 flex gap-4 border-b">
           <img
-            src={
-              product.image
-                ? `${import.meta.env.VITE_API_URL}/product/${product.image}`
-                : '/placeholder.png'
-            }
+            src={resolveImageUrl(product.image, 'product')}
             alt={product.title || product.name}
+            referrerPolicy="no-referrer"
+            onError={handleImageError}
             className="w-20 h-20 object-cover rounded-md"
           />
           <div>

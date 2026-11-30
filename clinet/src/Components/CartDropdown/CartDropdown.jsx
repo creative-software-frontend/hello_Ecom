@@ -10,6 +10,7 @@ import {
   FaMinus,
 } from 'react-icons/fa';
 import CheckoutModal from '../Modal/CheckoutModal';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -79,12 +80,10 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
             >
               <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
                 <img
-                  src={
-                    item.image
-                      ? `${import.meta.env.VITE_API_URL}/product/${item.image}`
-                      : '/placeholder.png'
-                  }
+                  src={resolveImageUrl(item.image, 'product')}
                   alt={item.title || item.name}
+                  referrerPolicy="no-referrer"
+                  onError={handleImageError}
                   className="w-full h-full object-cover"
                 />
               </div>

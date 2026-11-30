@@ -13,6 +13,13 @@ import axios from 'axios';
 import CheckoutModal from '../../Components/Modal/CheckoutModal';
 import OrderModal from '../../Components/Modal/OrderModal';
 import { useCart } from '../../Context/CartContext';
+import {
+  PRODUCTS,
+  getApiBaseUrl,
+  handleImageError,
+  normalizeProduct,
+  resolveImageUrl,
+} from '../../data/catalog';
 
 const ProductDetails = () => {
   const { id } = useParams();
@@ -23,18 +30,41 @@ const ProductDetails = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const { addToCart } = useCart();
 
-  console.log(product);
-
   useEffect(() => {
+    const findFallbackProduct = () =>
+      PRODUCTS.find(item => String(item.id) === String(id)) || null;
+
     const fetchProduct = async () => {
+      const apiBase = getApiBaseUrl();
+      if (!apiBase) {
+        const localProduct = findFallbackProduct();
+        setProduct(localProduct);
+        setError(localProduct ? null : 'Product not found.');
+        setLoading(false);
+        return;
+      }
+
       try {
-        const response = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/products/${id}`
-        );
-        setProduct(response?.data?.result?.data);
+        setLoading(true);
+        setError(null);
+        const response = await axios.get(`${apiBase}/api/products/${id}`);
+        const apiProduct = response?.data?.result?.data;
+        if (apiProduct) {
+          setProduct(normalizeProduct(apiProduct));
+        } else {
+          const localProduct = findFallbackProduct();
+          setProduct(localProduct);
+          if (!localProduct) setError('Product not found.');
+        }
       } catch (err) {
-        console.error('Error fetching product:', err);
-        setError('Failed to fetch product. Please try again.');
+        console.error('Error fetching product, checking local catalog:', err);
+        const localProduct = findFallbackProduct();
+        if (localProduct) {
+          setProduct(localProduct);
+          setError(null);
+        } else {
+          setError('Failed to fetch product. Please try again.');
+        }
       } finally {
         setLoading(false);
       }
@@ -76,6 +106,9 @@ const ProductDetails = () => {
     if (!product) return [];
 
     try {
+      if (Array.isArray(product.keyFeatures) && product.keyFeatures.length > 0) {
+        return product.keyFeatures;
+      }
       // Try to parse from short_description or create basic features
       if (product.short_description) {
         // Remove HTML tags and create features array
@@ -135,14 +168,10 @@ const ProductDetails = () => {
             <div className="space-y-4">
               <div className="relative h-80 md:h-96 bg-gray-100 rounded-lg overflow-hidden">
                 <img
-                  src={
-                    product.image
-                      ? `${import.meta.env.VITE_API_URL}/product/${
-                          product.image
-                        }`
-                      : '/placeholder.png'
-                  }
+                  src={resolveImageUrl(product.image, 'product')}
                   alt={product.title}
+                  referrerPolicy="no-referrer"
+                  onError={handleImageError}
                   className="w-full h-full object-contain"
                 />
                 {discount > 0 && (

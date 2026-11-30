@@ -1,6 +1,12 @@
 import axios from 'axios';
 import React, { useEffect, useState } from 'react';
 import { FaChevronRight, FaChevronLeft, FaArrowRight } from 'react-icons/fa';
+import {
+  CATEGORIES,
+  getApiBaseUrl,
+  handleImageError,
+  resolveImageUrl,
+} from '../../data/catalog';
 
 const Category = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -9,13 +15,19 @@ const Category = () => {
 
   useEffect(() => {
     const fetchProducts = async () => {
+      const apiBase = getApiBaseUrl();
+      if (!apiBase) {
+        setCategory(CATEGORIES);
+        return;
+      }
+
       try {
-        const response = await axios.get(
-          `${import.meta.env.VITE_API_URL}/api/category`
-        );
-        setCategory(response?.data?.result); // set state with API data
+        const response = await axios.get(`${apiBase}/api/category`);
+        const categories = response?.data?.result;
+        setCategory(Array.isArray(categories) ? categories : CATEGORIES); // set state with API data
       } catch (error) {
-        console.error('Error fetching latest products:', error);
+        console.error('Error fetching categories, using local catalog:', error);
+        setCategory(CATEGORIES);
       }
     };
 
@@ -123,14 +135,10 @@ const Category = () => {
                   <div className="bg-white rounded-xl shadow-md hover:shadow-xl transition-all duration-300 overflow-hidden group">
                     <div className="relative overflow-hidden">
                       <img
-                        src={
-                          cat.image
-                            ? `${import.meta.env.VITE_API_URL}/category/${
-                                cat.image
-                              }`
-                            : '/placeholder.png'
-                        }
+                        src={resolveImageUrl(cat.image, 'category')}
                         alt={cat.name}
+                        referrerPolicy="no-referrer"
+                        onError={handleImageError}
                         className="w-full h-40 object-cover transition-transform duration-500 group-hover:scale-110"
                       />
                       <div className="absolute inset-0  bg-opacity-20 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>

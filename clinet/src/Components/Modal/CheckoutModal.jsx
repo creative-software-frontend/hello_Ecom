@@ -3,6 +3,7 @@ import { FaTimes, FaPhone, FaMapMarkerAlt, FaTrash } from 'react-icons/fa';
 import { useCart } from '../../Context/CartContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
   const { removeFromCart } = useCart();
@@ -85,12 +86,10 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
             >
               <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
                 <img
-                  src={
-                    item.image
-                      ? `${import.meta.env.VITE_API_URL}/product/${item.image}`
-                      : '/placeholder.png'
-                  }
+                  src={resolveImageUrl(item.image, 'product')}
                   alt={item.title || item.name}
+                  referrerPolicy="no-referrer"
+                  onError={handleImageError}
                   className="w-full h-full object-cover"
                 />
               </div>

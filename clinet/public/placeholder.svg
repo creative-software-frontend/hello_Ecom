@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" fill="none">
+  <rect width="400" height="300" rx="16" fill="#F0FDF4"/>
+  <rect x="16" y="16" width="368" height="268" rx="12" stroke="#BBF7D0" stroke-width="2" stroke-dasharray="8 6"/>
+  <circle cx="200" cy="122" r="40" fill="#DCFCE7"/>
+  <path d="M200 94C185 104 178 119 182 134C186 146 196 152 200 152C204 152 214 146 218 134C222 119 215 104 200 94Z" fill="#16A34A"/>
+  <path d="M200 104V150" stroke="#F0FDF4" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="200" y="196" text-anchor="middle" fill="#166534" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600">Online Natural</text>
+  <text x="200" y="220" text-anchor="middle" fill="#4ADE80" font-family="system-ui, -apple-system, sans-serif" font-size="13">100% Pure &amp; Organic</text>
+</svg>

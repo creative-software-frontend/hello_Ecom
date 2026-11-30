@@ -9,6 +9,7 @@ import {
   FaShoppingBag,
 } from 'react-icons/fa';
 import { useLocation } from 'react-router-dom';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const SingleOrder = () => {
   const location = useLocation();
@@ -191,14 +192,10 @@ const SingleOrder = () => {
                 <tr className="border-b border-gray-200 hover:bg-gray-50">
                   <td className="py-3 px-4">
                     <img
-                      src={
-                        product.image
-                          ? `${import.meta.env.VITE_API_URL}/product/${
-                              product.image
-                            }`
-                          : '/placeholder.png'
-                      }
+                      src={resolveImageUrl(product.image, 'product')}
                       alt={product.title || product.name}
+                      referrerPolicy="no-referrer"
+                      onError={handleImageError}
                       className="w-16 h-16 object-cover rounded"
                     />
                   </td>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../Context/CartContext';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
@@ -16,12 +17,10 @@ const ProductCard = ({ product }) => {
         {/* Product Image */}
         <div className="relative overflow-hidden">
           <img
-            src={
-              product.image
-                ? `${import.meta.env.VITE_API_URL}/product/${product.image}`
-                : '/placeholder.png'
-            }
+            src={resolveImageUrl(product.image, 'product')}
             alt={product.title || product.name}
+            referrerPolicy="no-referrer"
+            onError={handleImageError}
             className="w-full h-56 object-cover transition-transform duration-500 hover:scale-105"
           />
           {discount > 0 && (
