@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
+import { toast } from 'react-toastify';
 
 // 1. Context create করা
 const CartContext = createContext();
@@ -6,22 +7,24 @@ const CartContext = createContext();
 // 2. Provider তৈরি করা
 export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState([]);
+  const [showCart, setShowCart] = useState(false);
 
   // Add item to cart with duplicate check
-  const addToCart = product => {
+  const addToCart = (product, quantity = 1) => {
+    const qty = Math.max(1, Number(quantity) || 1);
     setCartItems(prev => {
       const exists = prev.find(item => item.id === product.id);
       if (exists) {
-        // যদি প্রোডাক্ট আগে থেকে থাকে, quantity add
         return prev.map(item =>
           item.id === product.id
-            ? { ...item, quantity: (item.quantity || 1) + 1 }
+            ? { ...item, quantity: (item.quantity || 1) + qty }
             : item
         );
       }
-      // নতুন প্রোডাক্ট add হবে quantity=1 সহ
-      return [...prev, { ...product, quantity: 1 }];
+      return [...prev, { ...product, quantity: qty }];
     });
+    toast.success(`${product.title || product.name} added to cart!`);
+    setShowCart(true);
   };
 
   // remove from cart function
@@ -41,9 +44,22 @@ export const CartProvider = ({ children }) => {
     );
   };
 
+  const totalQuantity = cartItems.reduce(
+    (sum, item) => sum + (Number(item.quantity) || 1),
+    0
+  );
+
   return (
     <CartContext.Provider
-      value={{ cartItems, addToCart, removeFromCart, updateQuantity }}
+      value={{
+        cartItems,
+        totalQuantity,
+        showCart,
+        setShowCart,
+        addToCart,
+        removeFromCart,
+        updateQuantity,
+      }}
     >
       {children}
     </CartContext.Provider>

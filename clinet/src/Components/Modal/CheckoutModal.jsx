@@ -263,7 +263,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
               type="submit"
               className="flex-1 bg-primary-500 hover:bg-sec-hover-500 text-white py-2.5 rounded-md font-medium transition-colors"
             >
-              পেমেন্ট
+              অর্ডার করুন
             </button>
           </div>
         </form>

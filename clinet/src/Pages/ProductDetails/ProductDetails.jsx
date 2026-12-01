@@ -273,7 +273,7 @@ const ProductDetails = () => {
                       onClick={() => {
                         const productData = getProductData();
                         if (productData) {
-                          addToCart(productData);
+                          addToCart(productData, quantity);
                         }
                       }}
                       className="flex-1 bg-primary-500 hover:bg-sec-hover-500 text-white py-2 rounded-lg flex items-center justify-center transition-colors"

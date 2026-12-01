@@ -17,9 +17,8 @@ import {
 const Navbar = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showCart, setShowCart] = useState(false);
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
-  const { cartItems } = useCart();
+  const { cartItems, totalQuantity, showCart, setShowCart } = useCart();
   const [searchResults, setSearchResults] = useState([]);
   console.log(searchResults);
   const [typingTimeout, setTypingTimeout] = useState(0);
@@ -223,8 +222,8 @@ const Navbar = () => {
                       d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
                     ></path>
                   </svg>
-                  <span className="absolute top-0 right-0 bg-red-500 text-white text-xs rounded-full px-1">
-                    {cartItems.length}
+                  <span className="absolute top-0 right-0 bg-red-500 text-white text-xs rounded-full px-1.5">
+                    {totalQuantity}
                   </span>
                 </button>
 

@@ -6,8 +6,7 @@ import {
   FaShoppingBag,
   FaShoppingCart,
   FaArrowRight,
-  FaPlus,
-  FaMinus,
+  FaTimes,
 } from 'react-icons/fa';
 import CheckoutModal from '../Modal/CheckoutModal';
 import { handleImageError, resolveImageUrl } from '../../data/catalog';
@@ -57,9 +56,19 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
           <FaShoppingCart className="mr-2" />
           <h4 className="font-semibold">Your Shopping Cart</h4>
         </div>
-        <span className="bg-white text-purple-700 text-xs font-bold px-2 py-1 rounded-full">
-          {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="bg-white text-sec-500 text-xs font-bold px-2 py-1 rounded-full">
+            {cartItems.length} {cartItems.length === 1 ? 'item' : 'items'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowCart && setShowCart(false)}
+            aria-label="Close cart"
+            className="text-white hover:text-gray-200 p-1"
+          >
+            <FaTimes size={14} />
+          </button>
+        </div>
       </div>
 
       {/* Cart Items */}
@@ -93,11 +102,11 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
                   {item.title || item.name}
                 </h5>
                 <p className="text-xs text-gray-500">
-                  {item.brand?.name || item.category?.name || 'No Brand'}
+                  {item.brand?.name || item.brand || item.category?.name || item.category || 'Natural Product'}
                 </p>
                 <div className="flex items-center justify-between mt-1">
                   <span className="text-sm font-bold text-text-2-500">
-                    ৳ {Number(item.sale_price ?? item.price ?? 0)}
+                    ৳ {Number(item.sale_price ?? item.discountPrice ?? item.price ?? 0)}
                   </span>
                   <div className="flex items-center space-x-2">
                     <button

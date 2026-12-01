@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { FaEye, FaShoppingCart } from 'react-icons/fa';
 import { useCart } from '../../Context/CartContext';
 import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
@@ -12,8 +13,11 @@ const ProductCard = ({ product }) => {
     : 0;
 
   return (
-    <div className="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1">
-      <Link to={`/product-details/${product.id}`}>
+    <div className="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1 flex flex-col h-full">
+      <Link
+        to={`/product-details/${product.id}`}
+        className="flex-1 flex flex-col"
+      >
         {/* Product Image */}
         <div className="relative overflow-hidden">
           <img
@@ -31,7 +35,7 @@ const ProductCard = ({ product }) => {
         </div>
 
         {/* Product Info */}
-        <div className="p-4">
+        <div className="p-4 flex-1 flex flex-col">
           <h3 className="text-lg font-semibold text-text-2-500 mb-1 truncate">
             {(product.title || product.name)?.length > 30
               ? (product.title || product.name).slice(0, 29) + '...'
@@ -41,7 +45,7 @@ const ProductCard = ({ product }) => {
             className="text-text-4-500 text-sm mb-3 line-clamp-2 h-10"
             dangerouslySetInnerHTML={{ __html: product.short_description }}
           />
-          <div className="flex items-center">
+          <div className="flex items-center mt-auto">
             {product.sale_price ? (
               <>
                 <span className="text-2xl font-bold text-price-text-500">
@@ -61,18 +65,20 @@ const ProductCard = ({ product }) => {
       </Link>
 
       {/* Buttons */}
-      <div className="flex overflow-hidden border border-gray-200 shadow-sm hover:shadow-md transition-shadow duration-300">
+      <div className="px-4 pb-4 pt-1 flex items-center gap-3">
         <Link
           to={`/product-details/${product.id}`}
-          className="flex-1 bg-white text-sec-500 py-2.5 px-4 flex items-center justify-center transition-all duration-200 hover:bg-hover-500 border-r border-gray-200 group"
+          className="flex-1 bg-white text-sec-500 border border-sec-500 py-2.5 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-hover-500"
         >
-          View
+          <FaEye className="text-xs" />
+          <span>View</span>
         </Link>
         <button
           onClick={() => addToCart(product)}
-          className="flex-1 bg-white text-sec-500 py-2.5 px-4 flex items-center justify-center transition-all duration-200 hover:bg-hover-500 group relative"
+          className="flex-1 bg-sec-500 text-white py-2.5 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-sec-hover-500 cursor-pointer shadow-sm"
         >
-          Cart
+          <FaShoppingCart className="text-xs" />
+          <span>Cart</span>
         </button>
       </div>
     </div>
