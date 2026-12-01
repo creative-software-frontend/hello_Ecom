@@ -159,8 +159,8 @@ const OrderCheckoutForm = ({
 
     if (!getApiBaseUrl()) {
       const localOrder = {
-        order_number: `LOCAL-${Date.now().toString().slice(-6)}`,
-        order_date: new Date().toISOString(),
+        order_number: `ORD-${Date.now().toString().slice(-6)}`,
+        order_date: new Date().toLocaleString(),
         order_status: 'pending',
         payment_status: 'unpaid',
         ...payload,
@@ -169,6 +169,7 @@ const OrderCheckoutForm = ({
         total_amount: finalTotal,
         tracking_code: null,
       };
+      toast.success(`অর্ডার সফল! মোট: ৳${finalTotal.toFixed(2)}`);
       onOrderSuccess(localOrder, formData, deliveryFee);
       return;
     }

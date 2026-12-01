@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FaFire } from 'react-icons/fa';
 import ProductSliderSection from '../ProductSliderSection/ProductSliderSection';
-import { PRODUCTS } from '../../data/catalog';
+import { PRODUCTS, getApiBaseUrl } from '../../data/catalog';
 import { fetchProducts } from '../../services/api';
 
 const LatestProducts = () => {
@@ -9,6 +9,10 @@ const LatestProducts = () => {
 
   useEffect(() => {
     const fallbackLatest = PRODUCTS.filter(item => item.isNew);
+    if (!getApiBaseUrl()) {
+      setProducts(fallbackLatest);
+      return;
+    }
     let active = true;
 
     fetchProducts({ per_page: 12, page: 1 })

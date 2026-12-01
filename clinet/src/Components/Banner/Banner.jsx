@@ -6,6 +6,7 @@ import Banner1 from '../../assets/banner1.png';
 import Banner2 from '../../assets/banner2.png';
 import Banner3 from '../../assets/banner3.png';
 import Banner4 from '../../assets/banner4.png';
+import { getApiBaseUrl } from '../../data/catalog';
 import { fetchBanners } from '../../services/api';
 
 const FALLBACK_BANNERS = [
@@ -16,10 +17,12 @@ const FALLBACK_BANNERS = [
 ];
 
 const Banner = () => {
-  const [banners, setBanners] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const hasApi = Boolean(getApiBaseUrl());
+  const [banners, setBanners] = useState(hasApi ? [] : FALLBACK_BANNERS);
+  const [loading, setLoading] = useState(hasApi);
 
   useEffect(() => {
+    if (!hasApi) return;
     let active = true;
     fetchBanners()
       .then(list => {
@@ -37,7 +40,7 @@ const Banner = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasApi]);
 
   if (loading) {
     return (

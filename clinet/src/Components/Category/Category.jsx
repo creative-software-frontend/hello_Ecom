@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FaChevronRight, FaChevronLeft, FaArrowRight } from 'react-icons/fa';
 import {
   CATEGORIES,
+  getApiBaseUrl,
   handleImageError,
   resolveImageUrl,
 } from '../../data/catalog';
@@ -9,13 +10,15 @@ import { fetchProductCategories } from '../../services/api';
 import { useStore } from '../../Context/StoreContext';
 
 const Category = () => {
+  const hasApi = Boolean(getApiBaseUrl());
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState(hasApi ? [] : CATEGORIES);
+  const [loading, setLoading] = useState(hasApi);
   const [visibleItems, setVisibleItems] = useState(5);
   const { setSelectedCategory } = useStore();
 
   useEffect(() => {
+    if (!hasApi) return;
     let active = true;
     fetchProductCategories()
       .then(list => {
@@ -32,7 +35,7 @@ const Category = () => {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hasApi]);
 
   useEffect(() => {
     const handleResize = () => {

@@ -94,9 +94,41 @@ export const deriveCategoriesFromProducts = products => {
 export const fetchProducts = async (params = {}) => {
   const base = getApiBaseUrl();
   if (!base) {
+    let list = [...PRODUCTS];
+    if (params.search) {
+      const q = String(params.search).trim().toLowerCase();
+      list = list.filter(
+        p =>
+          p.title?.toLowerCase().includes(q) ||
+          p.long_description?.toLowerCase().includes(q) ||
+          p.category?.toLowerCase().includes(q)
+      );
+    }
+    if (params.category) {
+      const cat = String(params.category).trim().toLowerCase();
+      list = list.filter(p => p.category?.toLowerCase() === cat);
+    }
+    if (params.sort === 'price_asc') {
+      list.sort(
+        (a, b) =>
+          Number(a.sale_price ?? a.price) - Number(b.sale_price ?? b.price)
+      );
+    } else if (params.sort === 'price_desc') {
+      list.sort(
+        (a, b) =>
+          Number(b.sale_price ?? b.price) - Number(a.sale_price ?? a.price)
+      );
+    } else if (params.sort === 'name') {
+      list.sort((a, b) => String(a.title).localeCompare(String(b.title)));
+    }
+    const perPage = Number(params.per_page) || list.length || 12;
+    const total = list.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const currentPage = Math.min(Math.max(1, Number(params.page) || 1), lastPage);
+    const start = (currentPage - 1) * perPage;
     return {
-      items: PRODUCTS,
-      meta: { current_page: 1, last_page: 1, total: PRODUCTS.length },
+      items: list.slice(start, start + perPage),
+      meta: { current_page: currentPage, last_page: lastPage, total },
     };
   }
   const cleanParams = Object.fromEntries(
@@ -207,12 +239,27 @@ export const fetchProductCategories = async () => {
 export const fetchCategoryProducts = async (category, params = {}) => {
   const base = getApiBaseUrl();
   if (!base) {
-    const filtered = PRODUCTS.filter(
-      p => p.category?.toLowerCase() === category?.name?.toLowerCase()
+    const catName = String(category?.name || category || '')
+      .trim()
+      .toLowerCase();
+    const words = catName.split(/\s+/).filter(w => w.length > 2);
+    let filtered = PRODUCTS.filter(
+      p => p.category?.toLowerCase() === catName
     );
+    if (filtered.length === 0 && words.length > 0) {
+      filtered = PRODUCTS.filter(p => {
+        const pc = String(p.category || '').toLowerCase();
+        return words.some(w => pc.includes(w));
+      });
+    }
+    const perPage = Number(params.per_page) || filtered.length || 12;
+    const total = filtered.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const currentPage = Math.min(Math.max(1, Number(params.page) || 1), lastPage);
+    const start = (currentPage - 1) * perPage;
     return {
-      items: filtered,
-      meta: { current_page: 1, last_page: 1, total: filtered.length },
+      items: filtered.slice(start, start + perPage),
+      meta: { current_page: currentPage, last_page: lastPage, total },
     };
   }
 
