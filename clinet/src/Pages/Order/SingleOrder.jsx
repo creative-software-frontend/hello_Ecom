@@ -8,21 +8,24 @@ import {
   FaHeadset,
   FaShoppingBag,
 } from 'react-icons/fa';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { handleImageError, resolveImageUrl } from '../../data/catalog';
 
 const SingleOrder = () => {
   const location = useLocation();
-  const { customer, product, deliveryCharge } = location.state || {};
+  const navigate = useNavigate();
+  const { order, customer, product, deliveryCharge } = location.state || {};
 
   if (!customer || !product) {
     return <p>কোনো অর্ডার ডাটা পাওয়া যায়নি।</p>;
   }
 
   // Calculate totals
-  const productPrice = Number(product.sale_price ?? product.price ?? 0);
-  const delivery = Number(deliveryCharge || 0);
-  const finalTotal = productPrice + delivery;
+  const qty = Number(product.quantity ?? 1);
+  const productPrice = Number(product.sale_price ?? product.price ?? 0) * qty;
+  const delivery = Number(order?.delivery_charge ?? deliveryCharge ?? 0);
+  const finalTotal = Number(order?.total_amount ?? productPrice + delivery);
+  const orderNumber = order?.order_number || Math.floor(Math.random() * 1000000);
 
   return (
     <div className="min-h-screen bg-green-50 py-8 px-4 font-sans">
@@ -84,11 +87,12 @@ const SingleOrder = () => {
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 p-5 bg-hover-500 rounded-lg border border-green-100">
           <div>
             <h2 className="text-xl font-semibold text-text-2-500 mb-1">
-              Order #{Math.floor(Math.random() * 1000000)}
+              Order #{orderNumber}
             </h2>
             <p className="text-text-4-500 text-sm">
-              Placed on {new Date().toLocaleDateString()} (
-              {new Date().toLocaleTimeString()})
+              Placed on{' '}
+              {order?.order_date ||
+                `${new Date().toLocaleDateString()} (${new Date().toLocaleTimeString()})`}
             </p>
           </div>
           <div className="mt-4 md:mt-0">
@@ -200,8 +204,10 @@ const SingleOrder = () => {
                     />
                   </td>
                   <td className="py-3 px-4">{product.title || product.name}</td>
-                  <td className="py-3 px-4">৳ {productPrice.toFixed(2)}</td>
-                  <td className="py-3 px-4">1</td>
+                  <td className="py-3 px-4">
+                    ৳ {Number(product.sale_price ?? product.price ?? 0).toFixed(2)}
+                  </td>
+                  <td className="py-3 px-4">{qty}</td>
                   <td className="py-3 px-4 font-semibold">
                     ৳ {productPrice.toFixed(2)}
                   </td>
@@ -245,7 +251,15 @@ const SingleOrder = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row gap-4 mt-8">
-          <button className="flex-1 bg-sec-500 hover:bg-sec-hover-500 text-white py-4 px-6 rounded-lg flex items-center justify-center font-medium shadow-md transition-colors">
+          <button
+            type="button"
+            onClick={() =>
+              navigate(
+                `/track-order?order_number=${encodeURIComponent(orderNumber)}&phone=${encodeURIComponent(customer.mobile || '')}`
+              )
+            }
+            className="flex-1 bg-sec-500 hover:bg-sec-hover-500 text-white py-4 px-6 rounded-lg flex items-center justify-center font-medium shadow-md transition-colors"
+          >
             <FaTruck className="mr-3 text-lg" />
             Track Your Order
           </button>

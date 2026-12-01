@@ -4,6 +4,8 @@ import { toast } from 'react-toastify';
 // 1. Context create করা
 const CartContext = createContext();
 
+const buildCartKey = item => `${item.id}_${item.variant_id ?? 'default'}`;
+
 // 2. Provider তৈরি করা
 export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState([]);
@@ -12,37 +14,54 @@ export const CartProvider = ({ children }) => {
   // Add item to cart with duplicate check
   const addToCart = (product, quantity = 1) => {
     const qty = Math.max(1, Number(quantity) || 1);
+    const cartKey = buildCartKey(product);
+
     setCartItems(prev => {
-      const exists = prev.find(item => item.id === product.id);
+      const exists = prev.find(
+        item => (item.cartKey || buildCartKey(item)) === cartKey
+      );
       if (exists) {
         return prev.map(item =>
-          item.id === product.id
+          (item.cartKey || buildCartKey(item)) === cartKey
             ? { ...item, quantity: (item.quantity || 1) + qty }
             : item
         );
       }
-      return [...prev, { ...product, quantity: qty }];
+      return [...prev, { ...product, cartKey, quantity: qty }];
     });
     toast.success(`${product.title || product.name} added to cart!`);
     setShowCart(true);
   };
 
   // remove from cart function
-  const removeFromCart = id => {
-    setCartItems(prev => prev.filter(item => item.id !== id));
+  const removeFromCart = targetKey => {
+    setCartItems(prev =>
+      prev.filter(
+        item =>
+          (item.cartKey || buildCartKey(item)) !== targetKey &&
+          item.id !== targetKey
+      )
+    );
   };
 
   // Update item quantity
-  const updateQuantity = (id, quantity) => {
+  const updateQuantity = (targetKey, quantity) => {
     if (quantity <= 0) {
-      removeFromCart(id);
+      removeFromCart(targetKey);
       return;
     }
 
     setCartItems(prev =>
-      prev.map(item => (item.id === id ? { ...item, quantity } : item))
+      prev.map(item =>
+        (item.cartKey || buildCartKey(item)) === targetKey ||
+        item.id === targetKey
+          ? { ...item, quantity }
+          : item
+      )
     );
   };
+
+  const clearCart = () => setCartItems([]);
 
   const totalQuantity = cartItems.reduce(
     (sum, item) => sum + (Number(item.quantity) || 1),
@@ -59,6 +78,7 @@ export const CartProvider = ({ children }) => {
         addToCart,
         removeFromCart,
         updateQuantity,
+        clearCart,
       }}
     >
       {children}

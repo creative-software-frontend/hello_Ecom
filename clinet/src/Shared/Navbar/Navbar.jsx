@@ -4,15 +4,14 @@ import Marquee from 'react-fast-marquee';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../Context/CartContext';
 import CartDropdown from '../../Components/CartDropdown/CartDropdown';
-import axios from 'axios';
 import CheckoutModal from '../../Components/Modal/CheckoutModal';
 import {
   PRODUCTS,
   getApiBaseUrl,
   handleImageError,
-  normalizeProduct,
   resolveImageUrl,
 } from '../../data/catalog';
+import { fetchProducts } from '../../services/api';
 
 const Navbar = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -62,14 +61,8 @@ const Navbar = () => {
     }
 
     try {
-      const res = await axios.post(
-        `${apiBase}/api/products/search?search=${encodeURIComponent(query)}`
-      );
-      setSearchResults(
-        Array.isArray(res.data)
-          ? res.data.map(normalizeProduct).filter(Boolean)
-          : searchLocally()
-      );
+      const { items } = await fetchProducts({ search: query.trim(), per_page: 15 });
+      setSearchResults(items.length > 0 ? items : searchLocally());
     } catch (err) {
       console.error(err);
       setSearchResults(searchLocally());
@@ -140,7 +133,7 @@ const Navbar = () => {
                   {searchResults.map(item => (
                     <Link
                       key={item.id}
-                      to={`/product-details/${item.id}`}
+                      to={`/product-details/${item.slug || item.id}`}
                       className="flex items-center px-4 py-3 hover:bg-green-50 transition-colors border-b border-gray-100 last:border-b-0"
                     >
                       <div className="flex-shrink-0 mr-3">
@@ -318,7 +311,7 @@ const Navbar = () => {
                       {searchResults.map(item => (
                         <Link
                           key={item.id}
-                          to={`/product-details/${item.id}`}
+                          to={`/product-details/${item.slug || item.id}`}
                           className="flex items-center px-4 py-3 hover:bg-green-50 transition-colors border-b border-gray-100 last:border-b-0"
                         >
                           <div className="flex-shrink-0 mr-3">

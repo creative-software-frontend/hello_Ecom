@@ -34,17 +34,20 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
     return { productTotal, shippingTotal, grandTotal };
   }, [cartItems]);
 
-  const handleIncreaseQuantity = id => {
-    const item = cartItems.find(item => item.id === id);
+  const getKey = item =>
+    item.cartKey || `${item.id}_${item.variant_id ?? 'default'}`;
+
+  const handleIncreaseQuantity = targetKey => {
+    const item = cartItems.find(item => getKey(item) === targetKey);
     if (item) {
-      updateQuantity(id, (item.quantity || 1) + 1);
+      updateQuantity(targetKey, (item.quantity || 1) + 1);
     }
   };
 
-  const handleDecreaseQuantity = id => {
-    const item = cartItems.find(item => item.id === id);
+  const handleDecreaseQuantity = targetKey => {
+    const item = cartItems.find(item => getKey(item) === targetKey);
     if (item) {
-      updateQuantity(id, Math.max(1, (item.quantity || 1) - 1));
+      updateQuantity(targetKey, Math.max(1, (item.quantity || 1) - 1));
     }
   };
 
@@ -82,58 +85,61 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
         </div>
       ) : (
         <div className="max-h-72 overflow-y-auto">
-          {cartItems.map(item => (
-            <div
-              key={item.id}
-              className="flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150"
-            >
-              <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
-                <img
-                  src={resolveImageUrl(item.image, 'product')}
-                  alt={item.title || item.name}
-                  referrerPolicy="no-referrer"
-                  onError={handleImageError}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+          {cartItems.map(item => {
+            const key = getKey(item);
+            return (
+              <div
+                key={key}
+                className="flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150"
+              >
+                <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
+                  <img
+                    src={resolveImageUrl(item.image, 'product')}
+                    alt={item.title || item.name}
+                    referrerPolicy="no-referrer"
+                    onError={handleImageError}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
 
-              <div className="ml-3 flex-1 min-w-0">
-                <h5 className="text-sm font-medium text-gray-800 truncate">
-                  {item.title || item.name}
-                </h5>
-                <p className="text-xs text-gray-500">
-                  {item.brand?.name || item.brand || item.category?.name || item.category || 'Natural Product'}
-                </p>
-                <div className="flex items-center justify-between mt-1">
-                  <span className="text-sm font-bold text-text-2-500">
-                    ৳ {Number(item.sale_price ?? item.discountPrice ?? item.price ?? 0)}
-                  </span>
-                  <div className="flex items-center space-x-2">
-                    <button
-                      onClick={() => handleDecreaseQuantity(item.id)}
-                      className="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 text-sm"
-                    >
-                      -
-                    </button>
-                    <span className="px-2">{item.quantity || 1}</span>
-                    <button
-                      onClick={() => handleIncreaseQuantity(item.id)}
-                      className="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 text-sm"
-                    >
-                      +
-                    </button>
-                    <button
-                      onClick={() => removeFromCart(item.id)}
-                      className="ml-2 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors duration-150"
-                      aria-label="Remove item"
-                    >
-                      <FaTrash size={14} />
-                    </button>
+                <div className="ml-3 flex-1 min-w-0">
+                  <h5 className="text-sm font-medium text-gray-800 truncate">
+                    {item.title || item.name}
+                  </h5>
+                  <p className="text-xs text-gray-500">
+                    {item.variant_name || item.brand?.name || item.brand || item.category?.name || item.category || 'Natural Product'}
+                  </p>
+                  <div className="flex items-center justify-between mt-1">
+                    <span className="text-sm font-bold text-text-2-500">
+                      ৳ {Number(item.sale_price ?? item.discountPrice ?? item.price ?? 0)}
+                    </span>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        onClick={() => handleDecreaseQuantity(key)}
+                        className="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 text-sm"
+                      >
+                        -
+                      </button>
+                      <span className="px-2">{item.quantity || 1}</span>
+                      <button
+                        onClick={() => handleIncreaseQuantity(key)}
+                        className="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 text-sm"
+                      >
+                        +
+                      </button>
+                      <button
+                        onClick={() => removeFromCart(key)}
+                        className="ml-2 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors duration-150"
+                        aria-label="Remove item"
+                      >
+                        <FaTrash size={14} />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

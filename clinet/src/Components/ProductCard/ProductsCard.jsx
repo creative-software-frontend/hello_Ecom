@@ -12,10 +12,12 @@ const ProductCard = ({ product }) => {
     ? Math.round(((product.price - product.sale_price) / product.price) * 100)
     : 0;
 
+  const detailPath = `/product-details/${product.slug || product.id}`;
+
   return (
     <div className="bg-white rounded-xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1 flex flex-col h-full">
       <Link
-        to={`/product-details/${product.id}`}
+        to={detailPath}
         className="flex-1 flex flex-col"
       >
         {/* Product Image */}
@@ -67,7 +69,7 @@ const ProductCard = ({ product }) => {
       {/* Buttons */}
       <div className="px-4 pb-4 pt-1 flex items-center gap-3">
         <Link
-          to={`/product-details/${product.id}`}
+          to={detailPath}
           className="flex-1 bg-white text-sec-500 border border-sec-500 py-2.5 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-hover-500"
         >
           <FaEye className="text-xs" />

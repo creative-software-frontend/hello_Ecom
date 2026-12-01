@@ -1,70 +1,152 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FaTimes, FaPhone, FaMapMarkerAlt, FaTruck } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { handleImageError, resolveImageUrl } from '../../data/catalog';
+import {
+  getApiBaseUrl,
+  handleImageError,
+  resolveImageUrl,
+} from '../../data/catalog';
+import { createOrder, fetchDeliveryFee } from '../../services/api';
 
-const OrderModal = ({ isOpen, onClose, product }) => {
+const OrderModal = ({
+  isOpen,
+  onClose,
+  product,
+  selectedVariant = null,
+  quantity = 1,
+}) => {
   const [formData, setFormData] = useState({
     name: '',
     mobile: '',
     address: '',
     deliveryOption: 'inside_dhaka',
   });
+  const [deliveryCharge, setDeliveryCharge] = useState(60);
+  const [submitting, setSubmitting] = useState(false);
 
   const navigate = useNavigate();
 
-  if (!isOpen) return null;
+  const qty = Math.max(1, Number(quantity) || 1);
+  const unitPrice = selectedVariant
+    ? Number(selectedVariant.price)
+    : Number(product?.sale_price ?? product?.price ?? 0);
+  const subtotal = unitPrice * qty;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const district =
+      formData.deliveryOption === 'inside_dhaka' ? 'Dhaka' : 'Chattogram';
+    fetchDeliveryFee(district, subtotal)
+      .then(data => {
+        if (!active || !data) return;
+        setDeliveryCharge(data.free_delivery ? 0 : Number(data.fee ?? 60));
+      })
+      .catch(() => {
+        if (active) {
+          setDeliveryCharge(
+            formData.deliveryOption === 'inside_dhaka' ? 60 : 120
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, formData.deliveryOption, subtotal]);
+
+  if (!isOpen || !product) return null;
 
   const handleInputChange = e => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
+    setFormData(prev => ({
+      ...prev,
       [name]: value,
-    });
+    }));
   };
 
-  const handleSubmit = e => {
+  const totalPrice = subtotal + Number(deliveryCharge || 0);
+
+  const handleSubmit = async e => {
     e.preventDefault();
 
-    // Form validation
     if (
       !formData.name.trim() ||
       !formData.mobile.trim() ||
       !formData.address.trim()
     ) {
-      alert('সব ফিল্ড পূরণ করুন।');
+      toast.warning('সব ফিল্ড পূরণ করুন।');
       return;
     }
 
-    if (!/^\d{11}$/.test(formData.mobile)) {
+    if (!/^\d{11}$/.test(formData.mobile.trim())) {
       toast.warning('মোবাইল নম্বর ১১ ডিজিট হতে হবে।');
       return;
     }
 
-    const deliveryCharge =
-      formData.deliveryOption === 'inside_dhaka' ? 60 : 120;
-    const totalPrice =
-      Number(product.sale_price ?? product.price ?? 0) + deliveryCharge;
-
-    // Prepare order data
-    const orderData = {
-      customer: formData,
-      product,
-      deliveryCharge,
-      totalPrice,
+    const orderProduct = {
+      ...product,
+      image: selectedVariant?.image || product.image,
+      sale_price: unitPrice,
+      variant_id: selectedVariant?.id ?? null,
+      variant_name: selectedVariant?.name ?? null,
+      quantity: qty,
     };
 
-    toast.success(`অর্ডার সফল! মোট: ৳${totalPrice.toFixed(2)}`);
-    onClose();
+    if (!getApiBaseUrl()) {
+      const orderData = {
+        customer: formData,
+        product: orderProduct,
+        deliveryCharge,
+        totalPrice,
+      };
+      toast.success(`অর্ডার সফল! মোট: ৳${totalPrice.toFixed(2)}`);
+      onClose();
+      navigate('/single-order', { state: orderData });
+      return;
+    }
 
-    // Navigate to single order confirmation page
-    navigate('/single-order', { state: orderData });
+    try {
+      setSubmitting(true);
+      const deliveryArea =
+        formData.deliveryOption === 'inside_dhaka' ? 'Dhaka' : 'Outside Dhaka';
+      const res = await createOrder({
+        customer_name: formData.name.trim(),
+        customer_phone: formData.mobile.trim(),
+        delivery_area: deliveryArea,
+        delivery_address: formData.address.trim(),
+        items: [
+          {
+            product_id: Number(product.id),
+            variant_id: selectedVariant?.id ? Number(selectedVariant.id) : null,
+            qty,
+          },
+        ],
+      });
+      const apiOrder = res?.data ?? res;
+      toast.success(
+        res?.message ||
+          `অর্ডার সফল! অর্ডার নম্বর: ${apiOrder?.order_number || ''}`
+      );
+      onClose();
+      navigate('/single-order', {
+        state: {
+          order: apiOrder,
+          customer: formData,
+          product: orderProduct,
+          deliveryCharge: Number(apiOrder?.delivery_charge ?? deliveryCharge),
+          totalPrice: Number(apiOrder?.total_amount ?? totalPrice),
+        },
+      });
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        'অর্ডার সাবমিট করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
   };
-
-  // Calculate delivery charge & total price for UI
-  const deliveryCharge = formData.deliveryOption === 'inside_dhaka' ? 60 : 120;
-  const totalPrice = Number(product.price) + deliveryCharge;
 
   return (
     <div className="fixed inset-0 backdrop-blur-xs bg-opacity-40 flex items-center justify-center z-50 p-4">
@@ -72,7 +154,11 @@ const OrderModal = ({ isOpen, onClose, product }) => {
         {/* Header */}
         <div className="bg-primary-500 text-white p-4 rounded-t-lg flex justify-between items-center">
           <h2 className="text-xl font-semibold">অর্ডার করুন</h2>
-          <button onClick={onClose} className="text-white hover:text-gray-200">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-white hover:text-gray-200"
+          >
             <FaTimes size={20} />
           </button>
         </div>
@@ -80,7 +166,10 @@ const OrderModal = ({ isOpen, onClose, product }) => {
         {/* Product Info */}
         <div className="p-5 flex gap-4 border-b">
           <img
-            src={resolveImageUrl(product.image, 'product')}
+            src={resolveImageUrl(
+              selectedVariant?.image || product.image,
+              'product'
+            )}
             alt={product.title || product.name}
             referrerPolicy="no-referrer"
             onError={handleImageError}
@@ -89,12 +178,13 @@ const OrderModal = ({ isOpen, onClose, product }) => {
           <div>
             <h3 className="font-semibold text-text-2-500">
               {product.title || product.name}
+              {selectedVariant?.name ? ` (${selectedVariant.name})` : ''}
             </h3>
             <div className="flex items-center gap-2">
-              <p className="text-gray-600 text-sm font-medium">1x</p>
+              <p className="text-gray-600 text-sm font-medium">{qty}x</p>
               <p className="text-lg font-semibold text-sec-500">
                 <span className="text-xl font-bold text-primary">৳</span>{' '}
-                {Number(product.sale_price ?? product.price ?? 0).toFixed(2)}
+                {unitPrice.toFixed(2)}
               </p>
             </div>
           </div>
@@ -173,7 +263,13 @@ const OrderModal = ({ isOpen, onClose, product }) => {
                   onChange={handleInputChange}
                   className="text-green-500 focus:ring-main-500"
                 />
-                <span className="ml-2">ঢাকার ভিতরে (৳ 60)</span>
+                <span className="ml-2">
+                  ঢাকার ভিতরে (৳{' '}
+                  {formData.deliveryOption === 'inside_dhaka'
+                    ? deliveryCharge
+                    : 60}
+                  )
+                </span>
               </label>
               <label className="flex items-center">
                 <input
@@ -184,7 +280,13 @@ const OrderModal = ({ isOpen, onClose, product }) => {
                   onChange={handleInputChange}
                   className="text-green-500 focus:ring-green-500"
                 />
-                <span className="ml-2">ঢাকার বাইরে (৳ 120)</span>
+                <span className="ml-2">
+                  ঢাকার বাইরে (৳{' '}
+                  {formData.deliveryOption === 'outside_dhaka'
+                    ? deliveryCharge
+                    : 120}
+                  )
+                </span>
               </label>
             </div>
           </div>
@@ -196,9 +298,7 @@ const OrderModal = ({ isOpen, onClose, product }) => {
             </h3>
             <div className="flex justify-between mb-2">
               <span>পণ্যের মূল্য:</span>
-              <span>
-                ৳ {Number(product.sale_price ?? product.price ?? 0).toFixed(2)}
-              </span>
+              <span>৳ {subtotal.toFixed(2)}</span>
             </div>
             <div className="flex justify-between mb-2">
               <span>ডেলিভারি চার্জ:</span>
@@ -221,9 +321,10 @@ const OrderModal = ({ isOpen, onClose, product }) => {
             </button>
             <button
               type="submit"
-              className="flex-1 bg-primary-500 hover:bg-sec-hover-500 text-white py-2 rounded-md"
+              disabled={submitting}
+              className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 text-white py-2 rounded-md"
             >
-              অর্ডার করুন
+              {submitting ? 'অপেক্ষা করুন...' : 'অর্ডার করুন'}
             </button>
           </div>
         </form>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MdOutlineShoppingBag } from 'react-icons/md';
 import {
   FaStar,
@@ -9,22 +9,22 @@ import {
   FaShieldAlt,
 } from 'react-icons/fa';
 import { Link, useParams } from 'react-router-dom';
-import axios from 'axios';
-import CheckoutModal from '../../Components/Modal/CheckoutModal';
 import OrderModal from '../../Components/Modal/OrderModal';
 import { useCart } from '../../Context/CartContext';
 import {
   PRODUCTS,
   getApiBaseUrl,
   handleImageError,
-  normalizeProduct,
   resolveImageUrl,
 } from '../../data/catalog';
+import { fetchProductDetails } from '../../services/api';
 
 const ProductDetails = () => {
   const { id } = useParams();
   const [quantity, setQuantity] = useState(1);
   const [product, setProduct] = useState(null);
+  const [selectedVariant, setSelectedVariant] = useState(null);
+  const [activeImage, setActiveImage] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -32,13 +32,18 @@ const ProductDetails = () => {
 
   useEffect(() => {
     const findFallbackProduct = () =>
-      PRODUCTS.find(item => String(item.id) === String(id)) || null;
+      PRODUCTS.find(
+        item =>
+          String(item.slug) === String(id) || String(item.id) === String(id)
+      ) || null;
 
     const fetchProduct = async () => {
       const apiBase = getApiBaseUrl();
       if (!apiBase) {
         const localProduct = findFallbackProduct();
         setProduct(localProduct);
+        setSelectedVariant(null);
+        setActiveImage(localProduct?.image || '');
         setError(localProduct ? null : 'Product not found.');
         setLoading(false);
         return;
@@ -47,20 +52,30 @@ const ProductDetails = () => {
       try {
         setLoading(true);
         setError(null);
-        const response = await axios.get(`${apiBase}/api/products/${id}`);
-        const apiProduct = response?.data?.result?.data;
-        if (apiProduct) {
-          setProduct(normalizeProduct(apiProduct));
+        const apiProduct = await fetchProductDetails(id);
+        const resolved = apiProduct || findFallbackProduct();
+        if (resolved) {
+          setProduct(resolved);
+          const variants = Array.isArray(resolved.variants)
+            ? resolved.variants
+            : [];
+          const defaultVariant =
+            variants.find(v => Number(v.stock_quantity) > 0) ||
+            variants[0] ||
+            null;
+          setSelectedVariant(defaultVariant);
+          setActiveImage(defaultVariant?.image || resolved.image || '');
         } else {
-          const localProduct = findFallbackProduct();
-          setProduct(localProduct);
-          if (!localProduct) setError('Product not found.');
+          setProduct(null);
+          setError('Product not found.');
         }
       } catch (err) {
         console.error('Error fetching product, checking local catalog:', err);
         const localProduct = findFallbackProduct();
         if (localProduct) {
           setProduct(localProduct);
+          setSelectedVariant(null);
+          setActiveImage(localProduct.image || '');
           setError(null);
         } else {
           setError('Failed to fetch product. Please try again.');
@@ -71,6 +86,18 @@ const ProductDetails = () => {
     };
     fetchProduct();
   }, [id]);
+
+  const galleryImages = useMemo(() => {
+    if (!product) return [];
+    const urls = [
+      product.image,
+      ...(Array.isArray(product.gallery) ? product.gallery : []),
+      ...(Array.isArray(product.variants)
+        ? product.variants.map(v => v.image).filter(Boolean)
+        : []),
+    ].filter(Boolean);
+    return Array.from(new Set(urls));
+  }, [product]);
 
   const renderRating = rating => {
     const stars = [];
@@ -90,14 +117,22 @@ const ProductDetails = () => {
   const getProductData = () => {
     if (!product) return null;
 
+    const unitPrice = selectedVariant
+      ? Number(selectedVariant.price)
+      : product.sale_price;
+
     return {
       id: product.id,
+      slug: product.slug,
       name: product.title,
-      image: product.image,
+      title: product.title,
+      image: selectedVariant?.image || product.image,
       price: product.price,
-      discountPrice: product.sale_price,
+      discountPrice: unitPrice,
+      sale_price: unitPrice,
       brand: product.brand || product.category || 'Unknown Brand',
-      // Include any other relevant properties
+      variant_id: selectedVariant?.id ?? null,
+      variant_name: selectedVariant?.name ?? null,
     };
   };
 
@@ -168,7 +203,7 @@ const ProductDetails = () => {
             <div className="space-y-4">
               <div className="relative h-80 md:h-96 bg-gray-100 rounded-lg overflow-hidden">
                 <img
-                  src={resolveImageUrl(product.image, 'product')}
+                  src={resolveImageUrl(activeImage || product.image, 'product')}
                   alt={product.title}
                   referrerPolicy="no-referrer"
                   onError={handleImageError}
@@ -180,6 +215,30 @@ const ProductDetails = () => {
                   </div>
                 )}
               </div>
+              {galleryImages.length > 1 && (
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {galleryImages.map((imgUrl, idx) => (
+                    <button
+                      key={`${imgUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setActiveImage(imgUrl)}
+                      className={`w-16 h-16 rounded-md overflow-hidden border-2 flex-shrink-0 ${
+                        (activeImage || product.image) === imgUrl
+                          ? 'border-sec-500'
+                          : 'border-gray-200'
+                      }`}
+                    >
+                      <img
+                        src={resolveImageUrl(imgUrl, 'product')}
+                        alt={`${product.title} ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        onError={handleImageError}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Product Info */}
@@ -221,6 +280,41 @@ const ProductDetails = () => {
               <p className="text-text-4-500 mb-6 leading-relaxed">
                 {product.long_description}
               </p>
+
+              {/* Variants (when available from API) */}
+              {Array.isArray(product.variants) && product.variants.length > 0 && (
+                <div className="mb-6">
+                  <h3 className="font-semibold text-text-2-500 mb-2">
+                    Select Option:
+                  </h3>
+                  <div className="flex flex-wrap gap-2">
+                    {product.variants.map(variant => {
+                      const out = Number(variant.stock_quantity ?? 0) <= 0;
+                      const isSelected = selectedVariant?.id === variant.id;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          disabled={out}
+                          onClick={() => {
+                            setSelectedVariant(variant);
+                            if (variant.image) setActiveImage(variant.image);
+                          }}
+                          className={`px-3 py-1.5 rounded-md border text-sm font-medium ${
+                            isSelected
+                              ? 'border-sec-500 bg-green-50 text-sec-500'
+                              : out
+                                ? 'border-gray-200 bg-gray-100 text-gray-400 line-through cursor-not-allowed'
+                                : 'border-gray-300 bg-white text-gray-700 hover:border-sec-500'
+                          }`}
+                        >
+                          {variant.name} (৳{variant.price})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Features */}
               <div className="mb-6">
@@ -267,6 +361,8 @@ const ProductDetails = () => {
                       isOpen={isModalOpen}
                       onClose={() => setIsModalOpen(false)}
                       product={product}
+                      selectedVariant={selectedVariant}
+                      quantity={quantity}
                     />
 
                     <button

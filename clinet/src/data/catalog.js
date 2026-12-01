@@ -425,19 +425,84 @@ const RAW_PRODUCTS = [
 export const getApiBaseUrl = () =>
   (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
 
-/** Normalize product fields across backend API and local JSON catalog shapes. */
+/** Normalize product fields across /api/v1 backend API and local JSON catalog shapes. */
 export const normalizeProduct = item => {
   if (!item || typeof item !== 'object') return null;
   const title = item.title || item.name || 'Natural Product';
+
+  const rawPrice = Number(item.price ?? 0);
+  const rawCompare =
+    item.compare_price !== null && item.compare_price !== undefined
+      ? Number(item.compare_price)
+      : null;
+  const rawSale =
+    item.sale_price !== null && item.sale_price !== undefined
+      ? Number(item.sale_price)
+      : item.discountPrice !== null && item.discountPrice !== undefined
+        ? Number(item.discountPrice)
+        : null;
+
+  let originalPrice = rawPrice;
+  let salePrice = rawSale;
+
+  if (rawCompare !== null && rawCompare > rawPrice && rawPrice > 0) {
+    originalPrice = rawCompare;
+    salePrice = rawPrice;
+  } else if (rawSale !== null && rawSale >= rawPrice) {
+    salePrice = null;
+  }
+
+  const effectivePrice = salePrice ?? originalPrice;
+  const discountPercent =
+    item.discount_percent !== undefined && item.discount_percent !== null
+      ? Number(item.discount_percent)
+      : item.discount !== undefined && item.discount !== null
+        ? Number(item.discount)
+        : salePrice && originalPrice > salePrice
+          ? Math.round(((originalPrice - salePrice) / originalPrice) * 100)
+          : 0;
+
+  const variants = Array.isArray(item.variants)
+    ? item.variants.map(v => ({
+        ...v,
+        price: Number(v.price ?? effectivePrice),
+        stock_quantity: Number(v.stock_quantity ?? 0),
+      }))
+    : [];
+
   return {
     ...item,
     title,
     name: item.name || title,
-    sale_price: item.sale_price ?? item.discountPrice ?? null,
+    slug: item.slug || String(item.id),
+    price: originalPrice,
+    sale_price: salePrice,
+    effective_price: effectivePrice,
+    compare_price: rawCompare,
+    discount_percent: discountPercent,
     sku: item.sku ?? item.SKU ?? '',
     category: item.category ?? item.Category ?? '',
+    subcategory: item.subcategory ?? null,
+    brand: item.brand ?? '',
+    badge: item.badge ?? null,
+    section: item.section ?? null,
     short_description: item.short_description ?? item.description ?? '',
-    long_description: item.long_description ?? item.description ?? '',
+    long_description:
+      item.description ?? item.long_description ?? item.short_description ?? '',
+    gallery: Array.isArray(item.gallery) ? item.gallery : [],
+    specifications: Array.isArray(item.specifications)
+      ? item.specifications
+      : [],
+    variants,
+    product_type:
+      item.product_type || (variants.length > 0 ? 'variant' : 'single'),
+    stock_quantity:
+      item.stock_quantity !== undefined ? Number(item.stock_quantity) : null,
+    in_stock: item.in_stock !== undefined ? Boolean(item.in_stock) : true,
+    is_featured: Boolean(item.is_featured),
+    free_shipping: Boolean(item.free_shipping),
+    rating: Number(item.rating ?? 4.8),
+    reviews: Number(item.reviews ?? 0),
     keyFeatures: Array.isArray(item['Key Features'])
       ? item['Key Features']
       : Array.isArray(item.keyFeatures)
@@ -449,7 +514,11 @@ export const normalizeProduct = item => {
 /** Resolve full URLs directly or prepend API base path for relative asset names. */
 export const resolveImageUrl = (image, folder = 'product') => {
   if (!image) return '/placeholder.svg';
-  if (/^(https?:)?\/\//i.test(image) || image.startsWith('/')) {
+  if (
+    /^(https?:)?\/\//i.test(image) ||
+    image.startsWith('/') ||
+    image.startsWith('data:')
+  ) {
     return image;
   }
   const base = getApiBaseUrl();

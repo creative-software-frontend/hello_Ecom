@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
 import { FaTags } from 'react-icons/fa';
 import ProductSliderSection from '../ProductSliderSection/ProductSliderSection';
 import {
   PRODUCTS,
   getApiBaseUrl,
-  normalizeProduct,
 } from '../../data/catalog';
+import { fetchProducts } from '../../services/api';
 
 const getDiscountPercent = product => {
+  if (product?.discount_percent > 0) return Number(product.discount_percent);
   const price = Number(product?.price || 0);
   const salePrice = Number(product?.sale_price ?? product?.discountPrice ?? 0);
   if (!price || !salePrice || salePrice >= price) return 0;
@@ -35,15 +35,9 @@ const DiscountProducts = () => {
       }
 
       try {
-        const response = await axios.get(`${apiBase}/api/products?page=1`);
-        const rawList = response?.data?.data ?? response?.data?.result?.data;
-        if (Array.isArray(rawList)) {
-          const normalized = rawList.map(normalizeProduct).filter(Boolean);
-          const discounted = getTopDiscounted(normalized);
-          setProducts(discounted.length > 0 ? discounted : fallbackDiscounts);
-        } else {
-          setProducts(fallbackDiscounts);
-        }
+        const { items } = await fetchProducts({ per_page: 20, page: 1 });
+        const discounted = getTopDiscounted(items);
+        setProducts(discounted.length > 0 ? discounted : fallbackDiscounts);
       } catch (error) {
         console.error(
           'Error fetching discount products, using local catalog:',

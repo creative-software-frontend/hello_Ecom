@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
 import ProductsCard from '../ProductCard/ProductsCard';
 import Spinner from '../../Shared/Spinner/Spinner';
 import {
   PRODUCTS,
   getApiBaseUrl,
-  normalizeProduct,
 } from '../../data/catalog';
+import { fetchProducts } from '../../services/api';
 
 const ITEMS_PER_PAGE = 8;
 
@@ -30,7 +29,7 @@ const Products = () => {
       setLastPage(totalPages);
     };
 
-    const fetchProducts = async page => {
+    const load = async page => {
       const apiBase = getApiBaseUrl();
       if (!apiBase) {
         loadFallbackPage(page);
@@ -40,12 +39,14 @@ const Products = () => {
 
       try {
         setLoading(true);
-        const response = await axios.get(`${apiBase}/api/products?page=${page}`);
-        const list = response?.data?.data;
-        if (Array.isArray(list)) {
-          setProducts(list.map(normalizeProduct).filter(Boolean));
-          setCurrentPage(Number(response?.data?.current_page) || 1);
-          setLastPage(Number(response?.data?.last_page) || 1);
+        const { items, meta } = await fetchProducts({
+          page,
+          per_page: ITEMS_PER_PAGE,
+        });
+        if (Array.isArray(items) && items.length > 0) {
+          setProducts(items);
+          setCurrentPage(Number(meta?.current_page) || page);
+          setLastPage(Number(meta?.last_page) || 1);
         } else {
           loadFallbackPage(page);
         }
@@ -57,7 +58,7 @@ const Products = () => {
       }
     };
 
-    fetchProducts(currentPage);
+    load(currentPage);
   }, [currentPage]);
 
   // 🔹 Pagination Controls

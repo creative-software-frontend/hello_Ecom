@@ -1,4 +1,3 @@
-import axios from 'axios';
 import React, { useEffect, useState } from 'react';
 import { FaChevronRight, FaChevronLeft, FaArrowRight } from 'react-icons/fa';
 import {
@@ -7,6 +6,7 @@ import {
   handleImageError,
   resolveImageUrl,
 } from '../../data/catalog';
+import { fetchProductCategories } from '../../services/api';
 
 const Category = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -22,9 +22,8 @@ const Category = () => {
       }
 
       try {
-        const response = await axios.get(`${apiBase}/api/category`);
-        const categories = response?.data?.result;
-        setCategory(Array.isArray(categories) ? categories : CATEGORIES); // set state with API data
+        const categories = await fetchProductCategories();
+        setCategory(Array.isArray(categories) && categories.length > 0 ? categories : CATEGORIES);
       } catch (error) {
         console.error('Error fetching categories, using local catalog:', error);
         setCategory(CATEGORIES);
@@ -149,7 +148,7 @@ const Category = () => {
                         {cat.name}
                       </h3>
                       <p className="text-sm text-text-4-500">
-                        {cat.products} products
+                        {cat.products_count ?? cat.products ?? 0} products
                       </p>
                       <button className="mt-3 text-sm text-text-3-500 font-medium hover:text-hover-500s transition-colors">
                         Explore now
