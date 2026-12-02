@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FaChevronRight, FaChevronLeft, FaArrowRight } from 'react-icons/fa';
 import {
-  CATEGORIES,
-  getApiBaseUrl,
   handleImageError,
   resolveImageUrl,
 } from '../../data/catalog';
@@ -14,23 +12,17 @@ const Category = () => {
   const [visibleItems, setVisibleItems] = useState(5); // Number of visible items based on screen size
 
   useEffect(() => {
-    const fetchProducts = async () => {
-      const apiBase = getApiBaseUrl();
-      if (!apiBase) {
-        setCategory(CATEGORIES);
-        return;
-      }
-
+    const loadCategories = async () => {
       try {
         const categories = await fetchProductCategories();
-        setCategory(Array.isArray(categories) && categories.length > 0 ? categories : CATEGORIES);
+        setCategory(Array.isArray(categories) ? categories : []);
       } catch (error) {
-        console.error('Error fetching categories, using local catalog:', error);
-        setCategory(CATEGORIES);
+        console.error('Error fetching categories:', error);
+        setCategory([]);
       }
     };
 
-    fetchProducts();
+    loadCategories();
   }, []);
 
   // Update visible items based on screen size
@@ -52,30 +44,28 @@ const Category = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  const maxIndex = Math.max(0, category.length - visibleItems);
+
   // Auto move effect
   useEffect(() => {
-    if (category.length === 0) return;
+    if (category.length <= visibleItems) return;
 
     const interval = setInterval(() => {
-      setCurrentIndex(prev =>
-        prev < category.length - visibleItems ? prev + 1 : 0
-      );
+      setCurrentIndex(prev => (prev < maxIndex ? prev + 1 : 0));
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [category.length, visibleItems]);
+  }, [category.length, visibleItems, maxIndex]);
 
   const nextSlide = () => {
-    setCurrentIndex(prev =>
-      prev < category.length - visibleItems ? prev + 1 : 0
-    );
+    setCurrentIndex(prev => (prev < maxIndex ? prev + 1 : 0));
   };
 
   const prevSlide = () => {
-    setCurrentIndex(prev =>
-      prev > 0 ? prev - 1 : category.length - visibleItems
-    );
+    setCurrentIndex(prev => (prev > 0 ? prev - 1 : maxIndex));
   };
+
+  if (category.length === 0) return null;
 
   return (
     <div className="bg-gradient-to-b from-gray-50 to-white py-10 ">
@@ -136,6 +126,8 @@ const Category = () => {
                       <img
                         src={resolveImageUrl(cat.image, 'category')}
                         alt={cat.name}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={handleImageError}
                         className="w-full h-40 object-cover transition-transform duration-500 group-hover:scale-110"

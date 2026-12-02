@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FaTimes, FaPhone, FaMapMarkerAlt, FaTruck } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 import {
-  getApiBaseUrl,
-  handleImageError,
-  resolveImageUrl,
-} from '../../data/catalog';
-import { createOrder, fetchDeliveryFee } from '../../services/api';
+  createOrder,
+  fetchDeliveryFee,
+  fetchProductDetails,
+} from '../../services/api';
 
 const OrderModal = ({
   isOpen,
@@ -24,12 +25,80 @@ const OrderModal = ({
   });
   const [deliveryCharge, setDeliveryCharge] = useState(60);
   const [submitting, setSubmitting] = useState(false);
+  const [loadedVariants, setLoadedVariants] = useState([]);
+  const [internalVariant, setInternalVariant] = useState(null);
+  const [loadingVariants, setLoadingVariants] = useState(false);
 
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (!isOpen || !product) {
+      setLoadedVariants([]);
+      setInternalVariant(null);
+      setLoadingVariants(false);
+      return;
+    }
+
+    if (selectedVariant) {
+      setLoadedVariants(
+        Array.isArray(product.variants) ? product.variants : []
+      );
+      setInternalVariant(selectedVariant);
+      return;
+    }
+
+    const existingVariants = Array.isArray(product.variants)
+      ? product.variants
+      : [];
+    if (existingVariants.length > 0) {
+      const def =
+        existingVariants.find(v => Number(v.stock_quantity) > 0) ||
+        existingVariants[0];
+      setLoadedVariants(existingVariants);
+      setInternalVariant(def);
+      return;
+    }
+
+    if (product.product_type !== 'variant') {
+      setLoadedVariants([]);
+      setInternalVariant(null);
+      return;
+    }
+
+    let active = true;
+    setLoadingVariants(true);
+    fetchProductDetails(product.slug || product.id)
+      .then(details => {
+        if (!active) return;
+        const variants = Array.isArray(details?.variants)
+          ? details.variants
+          : [];
+        setLoadedVariants(variants);
+        const def =
+          variants.find(v => Number(v.stock_quantity) > 0) ||
+          variants[0] ||
+          null;
+        setInternalVariant(def);
+      })
+      .catch(() => {
+        if (active) {
+          setLoadedVariants([]);
+          setInternalVariant(null);
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingVariants(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, product, selectedVariant]);
+
+  const activeVariant = selectedVariant || internalVariant;
   const qty = Math.max(1, Number(quantity) || 1);
-  const unitPrice = selectedVariant
-    ? Number(selectedVariant.price)
+  const unitPrice = activeVariant
+    ? Number(activeVariant.price)
     : Number(product?.sale_price ?? product?.price ?? 0);
   const subtotal = unitPrice * qty;
 
@@ -84,27 +153,22 @@ const OrderModal = ({
       return;
     }
 
-    const orderProduct = {
-      ...product,
-      image: selectedVariant?.image || product.image,
-      sale_price: unitPrice,
-      variant_id: selectedVariant?.id ?? null,
-      variant_name: selectedVariant?.name ?? null,
-      quantity: qty,
-    };
-
-    if (!getApiBaseUrl()) {
-      const orderData = {
-        customer: formData,
-        product: orderProduct,
-        deliveryCharge,
-        totalPrice,
-      };
-      toast.success(`অর্ডার সফল! মোট: ৳${totalPrice.toFixed(2)}`);
-      onClose();
-      navigate('/single-order', { state: orderData });
+    if (
+      (product.product_type === 'variant' || loadedVariants.length > 0) &&
+      !activeVariant
+    ) {
+      toast.warning('একটি অপশন নির্বাচন করুন।');
       return;
     }
+
+    const orderProduct = {
+      ...product,
+      image: activeVariant?.image || product.image,
+      sale_price: unitPrice,
+      variant_id: activeVariant?.id ?? null,
+      variant_name: activeVariant?.name ?? null,
+      quantity: qty,
+    };
 
     try {
       setSubmitting(true);
@@ -118,7 +182,7 @@ const OrderModal = ({
         items: [
           {
             product_id: Number(product.id),
-            variant_id: selectedVariant?.id ? Number(selectedVariant.id) : null,
+            variant_id: activeVariant?.id ? Number(activeVariant.id) : null,
             qty,
           },
         ],
@@ -148,7 +212,7 @@ const OrderModal = ({
     }
   };
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 backdrop-blur-xs bg-opacity-40 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg w-full max-w-2xl relative max-h-[90vh] overflow-y-auto">
         {/* Header */}
@@ -167,7 +231,7 @@ const OrderModal = ({
         <div className="p-5 flex gap-4 border-b">
           <img
             src={resolveImageUrl(
-              selectedVariant?.image || product.image,
+              activeVariant?.image || product.image,
               'product'
             )}
             alt={product.title || product.name}
@@ -175,10 +239,10 @@ const OrderModal = ({
             onError={handleImageError}
             className="w-20 h-20 object-cover rounded-md"
           />
-          <div>
+          <div className="flex-1">
             <h3 className="font-semibold text-text-2-500">
               {product.title || product.name}
-              {selectedVariant?.name ? ` (${selectedVariant.name})` : ''}
+              {activeVariant?.name ? ` (${activeVariant.name})` : ''}
             </h3>
             <div className="flex items-center gap-2">
               <p className="text-gray-600 text-sm font-medium">{qty}x</p>
@@ -187,6 +251,34 @@ const OrderModal = ({
                 {unitPrice.toFixed(2)}
               </p>
             </div>
+            {!selectedVariant && loadingVariants && (
+              <p className="text-xs text-gray-500 mt-1">Loading options...</p>
+            )}
+            {!selectedVariant && loadedVariants.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {loadedVariants.map(variant => {
+                  const out = Number(variant.stock_quantity ?? 0) <= 0;
+                  const isSelected = activeVariant?.id === variant.id;
+                  return (
+                    <button
+                      key={variant.id}
+                      type="button"
+                      disabled={out}
+                      onClick={() => setInternalVariant(variant)}
+                      className={`px-2.5 py-1 rounded border text-xs font-medium ${
+                        isSelected
+                          ? 'border-sec-500 bg-green-50 text-sec-500'
+                          : out
+                            ? 'border-gray-200 bg-gray-100 text-gray-400 line-through cursor-not-allowed'
+                            : 'border-gray-300 bg-white text-gray-700 hover:border-sec-500'
+                      }`}
+                    >
+                      {variant.name} (৳{variant.price})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -321,7 +413,7 @@ const OrderModal = ({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || loadingVariants}
               className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 text-white py-2 rounded-md"
             >
               {submitting ? 'অপেক্ষা করুন...' : 'অর্ডার করুন'}
@@ -329,7 +421,8 @@ const OrderModal = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

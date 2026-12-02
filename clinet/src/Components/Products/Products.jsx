@@ -1,10 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ProductsCard from '../ProductCard/ProductsCard';
 import Spinner from '../../Shared/Spinner/Spinner';
-import {
-  PRODUCTS,
-  getApiBaseUrl,
-} from '../../data/catalog';
 import { fetchProducts } from '../../services/api';
 
 const ITEMS_PER_PAGE = 8;
@@ -12,47 +8,26 @@ const ITEMS_PER_PAGE = 8;
 const Products = () => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
 
-  // 🔹 Re-fetch when currentPage changes
   useEffect(() => {
-    const loadFallbackPage = page => {
-      const totalPages = Math.max(
-        1,
-        Math.ceil(PRODUCTS.length / ITEMS_PER_PAGE)
-      );
-      const safePage = Math.min(Math.max(1, page), totalPages);
-      const start = (safePage - 1) * ITEMS_PER_PAGE;
-      setProducts(PRODUCTS.slice(start, start + ITEMS_PER_PAGE));
-      setCurrentPage(safePage);
-      setLastPage(totalPages);
-    };
-
     const load = async page => {
-      const apiBase = getApiBaseUrl();
-      if (!apiBase) {
-        loadFallbackPage(page);
-        setLoading(false);
-        return;
-      }
-
       try {
         setLoading(true);
+        setError('');
         const { items, meta } = await fetchProducts({
           page,
           per_page: ITEMS_PER_PAGE,
         });
-        if (Array.isArray(items) && items.length > 0) {
-          setProducts(items);
-          setCurrentPage(Number(meta?.current_page) || page);
-          setLastPage(Number(meta?.last_page) || 1);
-        } else {
-          loadFallbackPage(page);
-        }
-      } catch (error) {
-        console.error('Error fetching products, using local catalog:', error);
-        loadFallbackPage(page);
+        setProducts(Array.isArray(items) ? items : []);
+        setCurrentPage(Number(meta?.current_page) || page);
+        setLastPage(Number(meta?.last_page) || 1);
+      } catch (err) {
+        console.error('Error fetching products:', err);
+        setProducts([]);
+        setError('Failed to load products from API.');
       } finally {
         setLoading(false);
       }
@@ -61,7 +36,6 @@ const Products = () => {
     load(currentPage);
   }, [currentPage]);
 
-  // 🔹 Pagination Controls
   const handleNext = () => {
     if (currentPage < lastPage) setCurrentPage(prev => prev + 1);
   };
@@ -90,6 +64,8 @@ const Products = () => {
           <div className="flex justify-center items-center py-10">
             <Spinner />
           </div>
+        ) : error ? (
+          <p className="text-center text-red-500 py-10">{error}</p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {products.length > 0 ? (

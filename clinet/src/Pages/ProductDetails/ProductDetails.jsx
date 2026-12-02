@@ -12,8 +12,6 @@ import { Link, useParams } from 'react-router-dom';
 import OrderModal from '../../Components/Modal/OrderModal';
 import { useCart } from '../../Context/CartContext';
 import {
-  PRODUCTS,
-  getApiBaseUrl,
   handleImageError,
   resolveImageUrl,
 } from '../../data/catalog';
@@ -31,29 +29,11 @@ const ProductDetails = () => {
   const { addToCart } = useCart();
 
   useEffect(() => {
-    const findFallbackProduct = () =>
-      PRODUCTS.find(
-        item =>
-          String(item.slug) === String(id) || String(item.id) === String(id)
-      ) || null;
-
     const fetchProduct = async () => {
-      const apiBase = getApiBaseUrl();
-      if (!apiBase) {
-        const localProduct = findFallbackProduct();
-        setProduct(localProduct);
-        setSelectedVariant(null);
-        setActiveImage(localProduct?.image || '');
-        setError(localProduct ? null : 'Product not found.');
-        setLoading(false);
-        return;
-      }
-
       try {
         setLoading(true);
         setError(null);
-        const apiProduct = await fetchProductDetails(id);
-        const resolved = apiProduct || findFallbackProduct();
+        const resolved = await fetchProductDetails(id);
         if (resolved) {
           setProduct(resolved);
           const variants = Array.isArray(resolved.variants)
@@ -70,16 +50,9 @@ const ProductDetails = () => {
           setError('Product not found.');
         }
       } catch (err) {
-        console.error('Error fetching product, checking local catalog:', err);
-        const localProduct = findFallbackProduct();
-        if (localProduct) {
-          setProduct(localProduct);
-          setSelectedVariant(null);
-          setActiveImage(localProduct.image || '');
-          setError(null);
-        } else {
-          setError('Failed to fetch product. Please try again.');
-        }
+        console.error('Error fetching product:', err);
+        setProduct(null);
+        setError('Failed to fetch product. Please try again.');
       } finally {
         setLoading(false);
       }
@@ -119,7 +92,7 @@ const ProductDetails = () => {
 
     const unitPrice = selectedVariant
       ? Number(selectedVariant.price)
-      : product.sale_price;
+      : Number(product.sale_price ?? product.price ?? 0);
 
     return {
       id: product.id,
@@ -175,7 +148,7 @@ const ProductDetails = () => {
   const features = getFeatures();
 
   const discount =
-    product.sale_price < product.price
+    product.sale_price && product.sale_price < product.price
       ? Math.round(((product.price - product.sale_price) / product.price) * 100)
       : 0;
 
@@ -277,9 +250,12 @@ const ProductDetails = () => {
               </div>
 
               {/* Description */}
-              <p className="text-text-4-500 mb-6 leading-relaxed">
-                {product.long_description}
-              </p>
+              <div
+                className="text-text-4-500 mb-6 leading-relaxed"
+                dangerouslySetInnerHTML={{
+                  __html: product.long_description || '',
+                }}
+              />
 
               {/* Variants (when available from API) */}
               {Array.isArray(product.variants) && product.variants.length > 0 && (

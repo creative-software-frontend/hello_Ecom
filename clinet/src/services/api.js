@@ -1,25 +1,28 @@
 import axios from 'axios';
-import {
-  CATEGORIES,
-  PRODUCTS,
-  getApiBaseUrl,
-  normalizeProduct,
-} from '../data/catalog';
+import { getApiBaseUrl, normalizeProduct } from '../data/catalog';
+
+const clientsByBase = new Map();
 
 const createClient = () => {
   const baseURL = getApiBaseUrl();
-  return axios.create({
-    baseURL: baseURL || undefined,
-    timeout: 45000,
-    headers: {
-      Accept: 'application/json',
-    },
-  });
+  if (!clientsByBase.has(baseURL)) {
+    clientsByBase.set(
+      baseURL,
+      axios.create({
+        baseURL,
+        timeout: 45000,
+        headers: {
+          Accept: 'application/json',
+        },
+      })
+    );
+  }
+  return clientsByBase.get(baseURL);
 };
 
 const inFlightRequests = new Map();
 const responseCache = new Map();
-const CACHE_TTL_MS = 30000;
+const CACHE_TTL_MS = 120000;
 
 const cachedGet = async (key, fetcher) => {
   const cached = responseCache.get(key);
@@ -42,45 +45,15 @@ const cachedGet = async (key, fetcher) => {
   return promise;
 };
 
-/** Fetch paginated products from GET /api/v1/products. */
-export const fetchProducts = async (params = {}) => {
-  const base = getApiBaseUrl();
-  if (!base) {
-    let list = [...PRODUCTS];
-    if (params.search) {
-      const q = String(params.search).trim().toLowerCase();
-      list = list.filter(
-        p =>
-          p.title?.toLowerCase().includes(q) ||
-          p.long_description?.toLowerCase().includes(q) ||
-          p.category?.toLowerCase().includes(q)
-      );
-    }
-    if (params.category) {
-      const cat = String(params.category).trim().toLowerCase();
-      list = list.filter(p => p.category?.toLowerCase() === cat);
-    }
-    const perPage = Number(params.per_page) || list.length || 8;
-    const total = list.length;
-    const lastPage = Math.max(1, Math.ceil(total / perPage));
-    const currentPage = Math.min(Math.max(1, Number(params.page) || 1), lastPage);
-    const start = (currentPage - 1) * perPage;
-    return {
-      items: list.slice(start, start + perPage),
-      meta: { current_page: currentPage, last_page: lastPage, total },
-    };
-  }
-
-  const cleanParams = Object.fromEntries(
-    Object.entries(params).filter(
-      ([, v]) => v !== '' && v !== null && v !== undefined
-    )
+const fetchProductsRaw = async cleanParams => {
+  const sortedParams = Object.fromEntries(
+    Object.entries(cleanParams).sort(([a], [b]) => a.localeCompare(b))
   );
-  const cacheKey = `products:${JSON.stringify(cleanParams)}`;
+  const cacheKey = `products:${JSON.stringify(sortedParams)}`;
   return cachedGet(cacheKey, async () => {
     const client = createClient();
     const response = await client.get('/api/v1/products', {
-      params: cleanParams,
+      params: sortedParams,
     });
     const rawList = response?.data?.data ?? [];
     const meta = response?.data?.meta ?? {
@@ -98,29 +71,53 @@ export const fetchProducts = async (params = {}) => {
   });
 };
 
+/** Fetch paginated products from GET /api/v1/products. */
+export const fetchProducts = async (params = {}) => {
+  const cleanParams = Object.fromEntries(
+    Object.entries(params).filter(
+      ([, v]) => v !== '' && v !== null && v !== undefined
+    )
+  );
+  const paramKeys = Object.keys(cleanParams);
+  const onlyPagination = paramKeys.every(
+    k => k === 'page' || k === 'per_page'
+  );
+  const page = Number(cleanParams.page ?? 1);
+  const perPage = Number(cleanParams.per_page ?? 20);
+
+  // Share one initial page-1 request across Category, DiscountProducts, LatestProducts, and Products.
+  if (onlyPagination && page === 1 && perPage <= 20) {
+    const base = await fetchProductsRaw({ page: 1, per_page: 20 });
+    const total = Number(base.meta?.total ?? base.items.length);
+    return {
+      items: base.items.slice(0, perPage),
+      meta: {
+        ...base.meta,
+        current_page: 1,
+        per_page: perPage,
+        total,
+        last_page: Math.max(1, Math.ceil(total / perPage)),
+      },
+      links: base.links,
+    };
+  }
+
+  return fetchProductsRaw(cleanParams);
+};
+
 /** Fetch single product details by slug or numeric ID from GET /api/v1/products/:slug. */
-export const fetchProductDetails = async slugOrId => {
-  const base = getApiBaseUrl();
-  const findLocal = () =>
-    PRODUCTS.find(
-      item =>
-        String(item.slug) === String(slugOrId) ||
-        String(item.id) === String(slugOrId)
-    ) || null;
-
-  if (!base) return findLocal();
-
-  const client = createClient();
-  try {
-    const response = await client.get(
-      `/api/v1/products/${encodeURIComponent(slugOrId)}`
-    );
-    const data = response?.data?.data;
-    if (data) return normalizeProduct(data);
-  } catch (err) {
-    if (err?.response?.status === 404 && /^\d+$/.test(String(slugOrId))) {
-      try {
-        const listRes = await fetchProducts({ page: 1 });
+export const fetchProductDetails = async slugOrId =>
+  cachedGet(`product-details:${String(slugOrId)}`, async () => {
+    const client = createClient();
+    try {
+      const response = await client.get(
+        `/api/v1/products/${encodeURIComponent(slugOrId)}`
+      );
+      const data = response?.data?.data;
+      return data ? normalizeProduct(data) : null;
+    } catch (err) {
+      if (err?.response?.status === 404 && /^\d+$/.test(String(slugOrId))) {
+        const listRes = await fetchProducts({ page: 1, per_page: 20 });
         const matched = listRes.items.find(
           item => String(item.id) === String(slugOrId)
         );
@@ -133,35 +130,36 @@ export const fetchProductDetails = async slugOrId => {
           }
           return matched;
         }
-      } catch {
-        // Fall back to local
       }
+      throw err;
     }
-    throw err;
-  }
-
-  return findLocal();
-};
-
-/** Fetch product categories from GET /api/v1/product-categories?with_counts=1. */
-export const fetchProductCategories = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return CATEGORIES;
-
-  return cachedGet('product-categories', async () => {
-    const client = createClient();
-    const res = await client.get('/api/v1/product-categories', {
-      params: { with_counts: 1 },
-    });
-    const list = res?.data?.data;
-    return Array.isArray(list) && list.length > 0 ? list : CATEGORIES;
   });
-};
+
+/** Derive product categories from the shared /api/v1/products listing. */
+export const fetchProductCategories = async () =>
+  cachedGet('product-categories', async () => {
+    const { items } = await fetchProducts({ page: 1, per_page: 20 });
+    const grouped = new Map();
+    items.forEach(item => {
+      const name = String(item?.category || '').trim();
+      if (!name) return;
+      if (!grouped.has(name)) {
+        grouped.set(name, {
+          id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          name,
+          slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          image: item.image,
+          products_count: 1,
+        });
+      } else {
+        grouped.get(name).products_count += 1;
+      }
+    });
+    return Array.from(grouped.values());
+  });
 
 /** Fetch category details from GET /api/v1/product-categories/:slug. */
 export const fetchCategoryDetails = async slug => {
-  const base = getApiBaseUrl();
-  if (!base) return null;
   const client = createClient();
   const res = await client.get(
     `/api/v1/product-categories/${encodeURIComponent(slug)}`,
@@ -172,8 +170,6 @@ export const fetchCategoryDetails = async slug => {
 
 /** Fetch category products from GET /api/v1/product-categories/:slug/products. */
 export const fetchCategoryProducts = async (slug, params = {}) => {
-  const base = getApiBaseUrl();
-  if (!base) return { items: PRODUCTS, meta: { current_page: 1, last_page: 1 } };
   const client = createClient();
   const res = await client.get(
     `/api/v1/product-categories/${encodeURIComponent(slug)}/products`,
@@ -189,90 +185,70 @@ export const fetchCategoryProducts = async (slug, params = {}) => {
 };
 
 /** Fetch banners from GET /api/v1/banners. */
-export const fetchBanners = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return [];
-  const client = createClient();
-  const res = await client.get('/api/v1/banners');
-  return Array.isArray(res?.data?.data) ? res.data.data : [];
-};
+export const fetchBanners = async () =>
+  cachedGet('banners', async () => {
+    const client = createClient();
+    const res = await client.get('/api/v1/banners');
+    return Array.isArray(res?.data?.data) ? res.data.data : [];
+  });
 
 /** Fetch logos from GET /api/v1/logos. */
-export const fetchLogos = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return [];
-  const client = createClient();
-  const res = await client.get('/api/v1/logos');
-  return Array.isArray(res?.data?.data) ? res.data.data : [];
-};
+export const fetchLogos = async () =>
+  cachedGet('logos', async () => {
+    const client = createClient();
+    const res = await client.get('/api/v1/logos');
+    return Array.isArray(res?.data?.data) ? res.data.data : [];
+  });
 
 /** Fetch store settings from GET /api/v1/store-settings. */
-export const fetchStoreSettings = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return null;
-  const client = createClient();
-  const res = await client.get('/api/v1/store-settings');
-  return res?.data?.data ?? null;
-};
+export const fetchStoreSettings = async () =>
+  cachedGet('store-settings', async () => {
+    const client = createClient();
+    const res = await client.get('/api/v1/store-settings');
+    return res?.data?.data ?? null;
+  });
 
 /** Fetch contact info from GET /api/v1/contact-info. */
-export const fetchContactInfo = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return null;
-  const client = createClient();
-  const res = await client.get('/api/v1/contact-info');
-  return res?.data?.data ?? null;
-};
+export const fetchContactInfo = async () =>
+  cachedGet('contact-info', async () => {
+    const client = createClient();
+    const res = await client.get('/api/v1/contact-info');
+    return res?.data?.data ?? null;
+  });
 
 /** Fetch social links from GET /api/v1/social-links. */
-export const fetchSocialLinks = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return null;
-  const client = createClient();
-  const res = await client.get('/api/v1/social-links');
-  return res?.data?.data ?? null;
-};
-
-/** Fetch marketing settings from GET /api/v1/marketing-settings. */
-export const fetchMarketingSettings = async () => {
-  const base = getApiBaseUrl();
-  if (!base) return null;
-  const client = createClient();
-  const res = await client.get('/api/v1/marketing-settings');
-  return res?.data?.data ?? null;
-};
+export const fetchSocialLinks = async () =>
+  cachedGet('social-links', async () => {
+    const client = createClient();
+    const res = await client.get('/api/v1/social-links');
+    return res?.data?.data ?? null;
+  });
 
 /** Fetch delivery fee from GET /api/v1/delivery-fee?district=...&subtotal=... */
 export const fetchDeliveryFee = async (district, subtotal = 0) => {
-  const base = getApiBaseUrl();
-  const isInside = String(district || '').trim().toLowerCase() === 'dhaka';
-  const fallbackFee = isInside ? 60 : 120;
-  if (!base) {
-    return {
-      zone: isInside ? 'Inside Dhaka' : 'Outside Dhaka',
-      fee: fallbackFee,
-      base_fee: fallbackFee,
-      free_delivery: false,
-    };
-  }
-  const client = createClient();
-  const res = await client.get('/api/v1/delivery-fee', {
-    params: { district, subtotal },
+  const normalizedDistrict = String(district || '').trim();
+  const numericSubtotal = Number(subtotal || 0);
+  const cacheKey = `delivery-fee:${normalizedDistrict.toLowerCase()}:${numericSubtotal}`;
+  return cachedGet(cacheKey, async () => {
+    const isInside = normalizedDistrict.toLowerCase() === 'dhaka';
+    const fallbackFee = isInside ? 60 : 120;
+    const client = createClient();
+    const res = await client.get('/api/v1/delivery-fee', {
+      params: { district: normalizedDistrict, subtotal: numericSubtotal },
+    });
+    return (
+      res?.data?.data ?? {
+        zone: normalizedDistrict,
+        fee: fallbackFee,
+        base_fee: fallbackFee,
+        free_delivery: false,
+      }
+    );
   });
-  return (
-    res?.data?.data ?? {
-      zone: district,
-      fee: fallbackFee,
-      base_fee: fallbackFee,
-      free_delivery: false,
-    }
-  );
 };
 
 /** Validate coupon code via POST /api/v1/coupons/validate. */
 export const validateCoupon = async (code, subtotal) => {
-  const base = getApiBaseUrl();
-  if (!base) throw new Error('API URL not configured.');
   const client = createClient();
   const res = await client.post('/api/v1/coupons/validate', {
     code,
@@ -283,8 +259,6 @@ export const validateCoupon = async (code, subtotal) => {
 
 /** Create order via POST /api/v1/orders. */
 export const createOrder = async payload => {
-  const base = getApiBaseUrl();
-  if (!base) throw new Error('API URL not configured.');
   const client = createClient();
   const res = await client.post('/api/v1/orders', payload, {
     headers: { 'Content-Type': 'application/json' },
@@ -294,8 +268,6 @@ export const createOrder = async payload => {
 
 /** Track order via GET /api/v1/orders/track?order_number=...&phone=... */
 export const trackOrder = async (orderNumber, phone) => {
-  const base = getApiBaseUrl();
-  if (!base) throw new Error('API URL not configured.');
   const client = createClient();
   const res = await client.get('/api/v1/orders/track', {
     params: { order_number: orderNumber, phone },
@@ -305,8 +277,6 @@ export const trackOrder = async (orderNumber, phone) => {
 
 /** Submit contact form via POST /api/v1/contact. */
 export const submitContact = async ({ name, email, phone, message }) => {
-  const base = getApiBaseUrl();
-  if (!base) throw new Error('API URL not configured.');
   const client = createClient();
   const formData = new FormData();
   formData.append('name', name);

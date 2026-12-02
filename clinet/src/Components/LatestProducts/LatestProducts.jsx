@@ -1,33 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { FaFire } from 'react-icons/fa';
 import ProductSliderSection from '../ProductSliderSection/ProductSliderSection';
-import {
-  PRODUCTS,
-  getApiBaseUrl,
-} from '../../data/catalog';
 import { fetchProducts } from '../../services/api';
 
 const LatestProducts = () => {
   const [products, setProducts] = useState([]);
 
   useEffect(() => {
-    const fallbackLatest = PRODUCTS.filter(item => item.isNew);
     const loadLatest = async () => {
-      const apiBase = getApiBaseUrl();
-      if (!apiBase) {
-        setProducts(fallbackLatest);
-        return;
-      }
-
       try {
         const { items } = await fetchProducts({ per_page: 12, page: 1 });
-        setProducts(items.length > 0 ? items : fallbackLatest);
+        setProducts(Array.isArray(items) ? items : []);
       } catch (error) {
-        console.error(
-          'Error fetching latest products, using local catalog:',
-          error
-        );
-        setProducts(fallbackLatest);
+        console.error('Error fetching latest products:', error);
+        setProducts([]);
       }
     };
     loadLatest();

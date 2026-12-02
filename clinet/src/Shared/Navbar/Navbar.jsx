@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Logo from '../../assets/logo.png';
 import Marquee from 'react-fast-marquee';
 import { Link } from 'react-router-dom';
@@ -6,12 +6,11 @@ import { useCart } from '../../Context/CartContext';
 import CartDropdown from '../../Components/CartDropdown/CartDropdown';
 import CheckoutModal from '../../Components/Modal/CheckoutModal';
 import {
-  PRODUCTS,
-  getApiBaseUrl,
   handleImageError,
   resolveImageUrl,
+  stripHtml,
 } from '../../data/catalog';
-import { fetchProducts } from '../../services/api';
+import { fetchContactInfo, fetchLogos, fetchProducts } from '../../services/api';
 
 const Navbar = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -19,9 +18,34 @@ const Navbar = () => {
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const { cartItems, totalQuantity, showCart, setShowCart } = useCart();
   const [searchResults, setSearchResults] = useState([]);
-  console.log(searchResults);
   const [typingTimeout, setTypingTimeout] = useState(0);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [headerLogo, setHeaderLogo] = useState(Logo);
+  const [helpLine, setHelpLine] = useState('+8801700000000');
+
+  useEffect(() => {
+    let active = true;
+    fetchLogos()
+      .then(logos => {
+        if (!active || !Array.isArray(logos)) return;
+        const found =
+          logos.find(l => l.type === 'header_logo') ||
+          logos.find(l => l.type === 'website_logo');
+        if (found?.file_path) setHeaderLogo(found.file_path);
+      })
+      .catch(() => {});
+
+    fetchContactInfo()
+      .then(info => {
+        if (!active || !info) return;
+        if (info.call_use) setHelpLine(info.call_use);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleChange = e => {
     const value = e.target.value;
@@ -39,33 +63,20 @@ const Navbar = () => {
   };
 
   const fetchResults = async query => {
-    if (!query) {
+    if (!query || !query.trim()) {
       setSearchResults([]);
       return;
     }
 
-    const searchLocally = () => {
-      const q = query.trim().toLowerCase();
-      return PRODUCTS.filter(
-        item =>
-          item.title?.toLowerCase().includes(q) ||
-          item.long_description?.toLowerCase().includes(q) ||
-          item.Category?.toLowerCase().includes(q)
-      );
-    };
-
-    const apiBase = getApiBaseUrl();
-    if (!apiBase) {
-      setSearchResults(searchLocally());
-      return;
-    }
-
     try {
-      const { items } = await fetchProducts({ search: query.trim(), per_page: 15 });
-      setSearchResults(items.length > 0 ? items : searchLocally());
+      const { items } = await fetchProducts({
+        search: query.trim(),
+        per_page: 15,
+      });
+      setSearchResults(Array.isArray(items) ? items : []);
     } catch (err) {
-      console.error(err);
-      setSearchResults(searchLocally());
+      console.error('Error searching products:', err);
+      setSearchResults([]);
     }
   };
 
@@ -87,7 +98,15 @@ const Navbar = () => {
               <Link to={'/'}>
                 {' '}
                 <span className="text-xl font-bold text-indigo-600">
-                  <img className="h-16" src={Logo} alt="" />
+                  <img
+                    className="h-16 object-contain"
+                    src={headerLogo}
+                    alt="Store Logo"
+                    referrerPolicy="no-referrer"
+                    onError={e => {
+                      e.currentTarget.src = Logo;
+                    }}
+                  />
                 </span>
               </Link>
             </div>
@@ -150,12 +169,14 @@ const Navbar = () => {
                           {item.title}
                         </p>
                         <p className="text-xs text-gray-500 truncate">
-                          {item.long_description}
+                          {stripHtml(
+                            item.short_description || item.long_description
+                          )}
                         </p>
                       </div>
                       <div className="ml-2">
                         <span className="text-green-600 font-semibold">
-                          ৳{item.price}
+                          ৳{item.sale_price ?? item.price}
                         </span>
                       </div>
                     </Link>
@@ -191,7 +212,7 @@ const Navbar = () => {
               </div>
               <div>
                 <p className="text-xs text-gray-500">Help Line</p>
-                <p className="text-sm font-medium">+8801700000000</p>
+                <p className="text-sm font-medium">{helpLine}</p>
               </div>
             </div>
 
@@ -316,10 +337,10 @@ const Navbar = () => {
                         >
                           <div className="flex-shrink-0 mr-3">
                             <img
-                              src={
-                                item.image || 'https://via.placeholder.com/40'
-                              }
+                              src={resolveImageUrl(item.image, 'product')}
                               alt={item.name}
+                              referrerPolicy="no-referrer"
+                              onError={handleImageError}
                               className="w-10 h-10 rounded object-cover"
                             />
                           </div>
@@ -376,7 +397,7 @@ const Navbar = () => {
                   </div>
                   <div>
                     <p className="text-xs text-gray-500">Help Line</p>
-                    <p className="text-sm font-medium">+8801303101536</p>
+                    <p className="text-sm font-medium">{helpLine}</p>
                   </div>
                 </div>
               </div>

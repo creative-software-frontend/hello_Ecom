@@ -1,10 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FaTags } from 'react-icons/fa';
 import ProductSliderSection from '../ProductSliderSection/ProductSliderSection';
-import {
-  PRODUCTS,
-  getApiBaseUrl,
-} from '../../data/catalog';
 import { fetchProducts } from '../../services/api';
 
 const getDiscountPercent = product => {
@@ -25,25 +21,13 @@ const DiscountProducts = () => {
   const [products, setProducts] = useState([]);
 
   useEffect(() => {
-    const fallbackDiscounts = getTopDiscounted(PRODUCTS);
-
     const fetchDiscountProducts = async () => {
-      const apiBase = getApiBaseUrl();
-      if (!apiBase) {
-        setProducts(fallbackDiscounts);
-        return;
-      }
-
       try {
         const { items } = await fetchProducts({ per_page: 20, page: 1 });
-        const discounted = getTopDiscounted(items);
-        setProducts(discounted.length > 0 ? discounted : fallbackDiscounts);
+        setProducts(getTopDiscounted(Array.isArray(items) ? items : []));
       } catch (error) {
-        console.error(
-          'Error fetching discount products, using local catalog:',
-          error
-        );
-        setProducts(fallbackDiscounts);
+        console.error('Error fetching discount products:', error);
+        setProducts([]);
       }
     };
 

@@ -1,11 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaEye, FaShoppingCart } from 'react-icons/fa';
+import { FaShoppingCart } from 'react-icons/fa';
+import { MdOutlineShoppingBag } from 'react-icons/md';
 import { useCart } from '../../Context/CartContext';
 import { handleImageError, resolveImageUrl } from '../../data/catalog';
+import OrderModal from '../Modal/OrderModal';
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
+  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
 
   // Calculate discount if sale_price exists
   const discount = product.sale_price
@@ -25,6 +28,8 @@ const ProductCard = ({ product }) => {
           <img
             src={resolveImageUrl(product.image, 'product')}
             alt={product.title || product.name}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={handleImageError}
             className="w-full h-56 object-cover transition-transform duration-500 hover:scale-105"
@@ -68,21 +73,31 @@ const ProductCard = ({ product }) => {
 
       {/* Buttons */}
       <div className="px-4 pb-4 pt-1 flex items-center gap-3">
-        <Link
-          to={detailPath}
-          className="flex-1 bg-white text-sec-500 border border-sec-500 py-2.5 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-hover-500"
-        >
-          <FaEye className="text-xs" />
-          <span>View</span>
-        </Link>
         <button
+          type="button"
+          onClick={() => setIsOrderModalOpen(true)}
+          className="flex-1 bg-white text-sec-500 border border-sec-500 py-2.5 px-3 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-hover-500 cursor-pointer whitespace-nowrap"
+        >
+          <MdOutlineShoppingBag className="text-sm" />
+          <span>Buy Now</span>
+        </button>
+        <button
+          type="button"
           onClick={() => addToCart(product)}
-          className="flex-1 bg-sec-500 text-white py-2.5 px-4 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-sec-hover-500 cursor-pointer shadow-sm"
+          className="flex-1 bg-sec-500 text-white py-2.5 px-3 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-sec-hover-500 cursor-pointer shadow-sm whitespace-nowrap"
         >
           <FaShoppingCart className="text-xs" />
           <span>Cart</span>
         </button>
       </div>
+
+      {isOrderModalOpen && (
+        <OrderModal
+          isOpen={isOrderModalOpen}
+          onClose={() => setIsOrderModalOpen(false)}
+          product={product}
+        />
+      )}
     </div>
   );
 };

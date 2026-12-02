@@ -3,11 +3,7 @@ import { FaTimes, FaPhone, FaMapMarkerAlt, FaTrash } from 'react-icons/fa';
 import { useCart } from '../../Context/CartContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import {
-  getApiBaseUrl,
-  handleImageError,
-  resolveImageUrl,
-} from '../../data/catalog';
+import { handleImageError, resolveImageUrl } from '../../data/catalog';
 import { createOrder, fetchDeliveryFee } from '../../services/api';
 
 const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
@@ -75,21 +71,6 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
 
     if (!/^\d{11}$/.test(mobile.trim())) {
       toast.warning('মোবাইল নম্বর ১১ ডিজিট হতে হবে।');
-      return;
-    }
-
-    if (!getApiBaseUrl()) {
-      const orderData = {
-        customer: formData,
-        cartItems,
-        total: finalTotal,
-        deliveryCharge,
-        productTotal,
-      };
-      toast.success(`অর্ডার সফল! মোট: ৳${finalTotal.toFixed(2)}`);
-      clearCart();
-      onClose();
-      navigate('/checkout-order', { state: orderData });
       return;
     }
 
