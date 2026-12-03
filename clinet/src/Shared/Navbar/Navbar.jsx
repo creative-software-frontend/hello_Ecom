@@ -117,7 +117,7 @@ const Navbar = () => {
             <div className="relative w-full">
               <input
                 type="text"
-                placeholder="Search natural products..."
+                placeholder="Search hello bd bazar products..."
                 className="w-full border-2 border-gray-200 rounded-md bg-green-50 px-6 py-3 focus:outline-none focus:border-green-500 transition-colors shadow-sm"
                 value={searchQuery}
                 onChange={handleChange}
@@ -296,7 +296,7 @@ const Navbar = () => {
               <div className="relative mb-4">
                 <input
                   type="text"
-                  placeholder="Search natural products..."
+                  placeholder="Search hello bd bazar products..."
                   className="w-full border-2 border-gray-200 rounded-md bg-green-50 px-6 py-3 focus:outline-none focus:border-green-500 transition-colors shadow-sm"
                   value={searchQuery}
                   onChange={handleChange}

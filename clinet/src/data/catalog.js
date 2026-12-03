@@ -16,7 +16,7 @@ export const stripHtml = value =>
 /** Normalize product fields returned by /api/v1/products endpoints. */
 export const normalizeProduct = item => {
   if (!item || typeof item !== 'object') return null;
-  const title = item.title || item.name || 'Natural Product';
+  const title = item.title || item.name || 'hello bd bazar Product';
 
   const rawPrice = Number(item.price ?? 0);
   const rawCompare =
