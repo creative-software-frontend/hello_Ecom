@@ -107,7 +107,7 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
                     {item.title || item.name}
                   </h5>
                   <p className="text-xs text-gray-500">
-                    {item.variant_name || item.brand?.name || item.brand || item.category?.name || item.category || 'Natural Product'}
+                    {item.variant_name || item.brand?.name || item.brand || item.category?.name || item.category || 'hello bd bazar Product'}
                   </p>
                   <div className="flex items-center justify-between mt-1">
                     <span className="text-sm font-bold text-text-2-500">

@@ -37,7 +37,7 @@ const DiscountProducts = () => {
   return (
     <ProductSliderSection
       title="Discount Products"
-      subtitle="Special offers & hot deals on natural products"
+      subtitle="Special offers & hot deals on hello bd bazar products"
       icon={<FaTags className="text-xl" />}
       actionLabel="View all deals"
       products={products}

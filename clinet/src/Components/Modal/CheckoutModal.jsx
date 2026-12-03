@@ -160,7 +160,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
                     {item.variant_name ||
                       item.brand?.name ||
                       item.category?.name ||
-                      'Natural Product'}
+                      'hello bd bazar Product'}
                   </p>
                   <div className="flex items-center justify-between mt-1">
                     <span>
