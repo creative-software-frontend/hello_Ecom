@@ -60,10 +60,10 @@ const Banner = () => {
         );
 
         if (!active) return;
-        const hasLiveBanner = resolved.some(item => !item.isFallback);
-        if (hasLiveBanner) {
-          setBanners(resolved);
-        }
+        const liveBanners = resolved.filter(item => !item.isFallback);
+        setBanners(
+          liveBanners.length > 1 ? liveBanners : DEFAULT_BANNERS
+        );
       })
       .catch(err => {
         console.error('Error fetching banners:', err);
