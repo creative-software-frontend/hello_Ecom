@@ -12,10 +12,13 @@ import { Link, useParams } from 'react-router-dom';
 import OrderModal from '../../Components/Modal/OrderModal';
 import { useCart } from '../../Context/CartContext';
 import {
+  getAvailableStock,
   handleImageError,
+  isProductOutOfStock,
+  isVariantOutOfStock,
   resolveImageUrl,
 } from '../../data/catalog';
-import { fetchProductDetails } from '../../services/api';
+import { fetchProductDetails, STOCK_UPDATED_EVENT } from '../../services/api';
 
 const ProductDetails = () => {
   const { id } = useParams();
@@ -29,21 +32,34 @@ const ProductDetails = () => {
   const { addToCart } = useCart();
 
   useEffect(() => {
-    const fetchProduct = async () => {
+    let active = true;
+    setQuantity(1);
+    const loadProduct = async (forceRefresh = false) => {
       try {
-        setLoading(true);
-        setError(null);
-        const resolved = await fetchProductDetails(id);
+        if (!forceRefresh) {
+          setLoading(true);
+          setError(null);
+        }
+        const resolved = await fetchProductDetails(id, { forceRefresh });
+        if (!active) return;
         if (resolved) {
           setProduct(resolved);
           const variants = Array.isArray(resolved.variants)
             ? resolved.variants
             : [];
           const defaultVariant =
-            variants.find(v => Number(v.stock_quantity) > 0) ||
+            variants.find(v => !isVariantOutOfStock(v)) ||
             variants[0] ||
             null;
-          setSelectedVariant(defaultVariant);
+          setSelectedVariant(prev => {
+            if (forceRefresh && prev) {
+              const updated = variants.find(
+                v => Number(v.id) === Number(prev.id)
+              );
+              if (updated && !isVariantOutOfStock(updated)) return updated;
+            }
+            return defaultVariant;
+          });
           setActiveImage(defaultVariant?.image || resolved.image || '');
         } else {
           setProduct(null);
@@ -51,13 +67,25 @@ const ProductDetails = () => {
         }
       } catch (err) {
         console.error('Error fetching product:', err);
-        setProduct(null);
-        setError('Failed to fetch product. Please try again.');
+        if (active && !forceRefresh) {
+          setProduct(null);
+          setError('Failed to fetch product. Please try again.');
+        }
       } finally {
-        setLoading(false);
+        if (active && !forceRefresh) setLoading(false);
       }
     };
-    fetchProduct();
+
+    loadProduct(false);
+
+    const handleStockUpdated = () => {
+      loadProduct(true);
+    };
+    window.addEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    };
   }, [id]);
 
   const galleryImages = useMemo(() => {
@@ -106,6 +134,12 @@ const ProductDetails = () => {
       brand: product.brand || product.category || 'Unknown Brand',
       variant_id: selectedVariant?.id ?? null,
       variant_name: selectedVariant?.name ?? null,
+      stock_quantity: selectedVariant
+        ? Number(selectedVariant.stock_quantity ?? 0)
+        : product.stock_quantity,
+      in_stock: selectedVariant
+        ? !isVariantOutOfStock(selectedVariant)
+        : !isProductOutOfStock(product),
     };
   };
 
@@ -141,16 +175,35 @@ const ProductDetails = () => {
     ];
   };
 
+  const outOfStock = product
+    ? isProductOutOfStock(product, selectedVariant)
+    : false;
+  const availableStock = product
+    ? getAvailableStock(product, selectedVariant)
+    : null;
+
+  useEffect(() => {
+    if (outOfStock) {
+      setQuantity(1);
+    } else if (availableStock !== null && quantity > availableStock) {
+      setQuantity(Math.max(1, availableStock));
+    }
+  }, [outOfStock, availableStock, quantity]);
+
   if (loading) return <p className="text-center mt-20">Loading...</p>;
   if (error) return <p className="text-center mt-20 text-red-500">{error}</p>;
   if (!product) return <p className="text-center mt-20">Product not found.</p>;
 
   const features = getFeatures();
 
-  const discount =
-    product.sale_price && product.sale_price < product.price
-      ? Math.round(((product.price - product.sale_price) / product.price) * 100)
-      : 0;
+  const activePrice = selectedVariant
+    ? Number(selectedVariant.price)
+    : Number(product.sale_price ?? product.price ?? 0);
+  const basePrice = Number(product.price ?? 0);
+  const hasDiscount = activePrice > 0 && basePrice > activePrice;
+  const discount = hasDiscount
+    ? Math.round(((basePrice - activePrice) / basePrice) * 100)
+    : 0;
 
   return (
     <div className="min-h-screen bg-gray-50 py-8">
@@ -185,6 +238,11 @@ const ProductDetails = () => {
                 {discount > 0 && (
                   <div className="absolute top-4 left-4 bg-red-500 text-white font-bold px-3 py-1 rounded-md">
                     {discount}% OFF
+                  </div>
+                )}
+                {outOfStock && (
+                  <div className="absolute top-4 right-4 bg-gray-900/85 text-white font-bold px-3 py-1 rounded-md">
+                    Stock Out
                   </div>
                 )}
               </div>
@@ -229,23 +287,37 @@ const ProductDetails = () => {
               </div>
 
               {/* Price */}
-              <div className="mb-6">
-                {product.sale_price ? (
+              <div className="mb-4">
+                {hasDiscount ? (
                   <div className="flex items-center">
                     <span className="text-3xl font-bold text-text-2-500">
-                      ৳ {product.sale_price}
+                      ৳ {activePrice}
                     </span>
                     <span className="text-xl text-text-4-500 line-through ml-3">
-                      ৳ {product.price}
+                      ৳ {basePrice}
                     </span>
                     <span className="ml-4 bg-green-100 text-green-600 px-2 py-1 rounded-md text-sm font-medium">
-                      Save ৳ {(product.price - product.sale_price).toFixed(2)}
+                      Save ৳ {(basePrice - activePrice).toFixed(2)}
                     </span>
                   </div>
                 ) : (
                   <span className="text-3xl font-bold text-purple-700">
-                    ৳ {product.price}
+                    ৳ {activePrice}
                   </span>
+                )}
+              </div>
+
+              <div className="mb-6">
+                {outOfStock ? (
+                  <span className="inline-block bg-red-100 text-red-700 px-3 py-1 rounded-md text-sm font-semibold">
+                    Stock Out
+                  </span>
+                ) : (
+                  availableStock !== null && (
+                    <span className="inline-block bg-green-100 text-green-700 px-3 py-1 rounded-md text-sm font-medium">
+                      In Stock ({availableStock} available)
+                    </span>
+                  )
                 )}
               </div>
 
@@ -265,7 +337,7 @@ const ProductDetails = () => {
                   </h3>
                   <div className="flex flex-wrap gap-2">
                     {product.variants.map(variant => {
-                      const out = Number(variant.stock_quantity ?? 0) <= 0;
+                      const out = isVariantOutOfStock(variant);
                       const isSelected = selectedVariant?.id === variant.id;
                       return (
                         <button
@@ -285,6 +357,7 @@ const ProductDetails = () => {
                           }`}
                         >
                           {variant.name} (৳{variant.price})
+                          {out ? ' - Stock Out' : ''}
                         </button>
                       );
                     })}
@@ -309,7 +382,9 @@ const ProductDetails = () => {
                 <div className="flex items-center gap-4">
                   <div className="flex items-center border rounded-md">
                     <button
-                      className="px-3 py-2 text-gray-600 hover:text-purple-700"
+                      type="button"
+                      disabled={outOfStock || quantity <= 1}
+                      className="px-3 py-2 text-gray-600 hover:text-purple-700 disabled:opacity-40 disabled:cursor-not-allowed"
                       onClick={() => setQuantity(prev => Math.max(1, prev - 1))}
                     >
                       -
@@ -318,8 +393,19 @@ const ProductDetails = () => {
                       {quantity}
                     </span>
                     <button
-                      className="px-3 py-2 text-gray-600 hover:text-purple-700"
-                      onClick={() => setQuantity(prev => prev + 1)}
+                      type="button"
+                      disabled={
+                        outOfStock ||
+                        (availableStock !== null && quantity >= availableStock)
+                      }
+                      className="px-3 py-2 text-gray-600 hover:text-purple-700 disabled:opacity-40 disabled:cursor-not-allowed"
+                      onClick={() =>
+                        setQuantity(prev =>
+                          availableStock !== null
+                            ? Math.min(availableStock, prev + 1)
+                            : prev + 1
+                        )
+                      }
                     >
                       +
                     </button>
@@ -327,10 +413,17 @@ const ProductDetails = () => {
 
                   <div className="flex flex-1 gap-2">
                     <button
+                      type="button"
+                      disabled={outOfStock}
                       onClick={() => setIsModalOpen(true)}
-                      className="flex-1 bg-primary-500 hover:bg-sec-hover-500 text-white py-2 rounded-lg flex items-center justify-center transition-colors"
+                      className={`flex-1 py-2 rounded-lg flex items-center justify-center transition-colors ${
+                        outOfStock
+                          ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                          : 'bg-primary-500 hover:bg-sec-hover-500 text-white'
+                      }`}
                     >
-                      <MdOutlineShoppingBag className="mr-2" /> Order Now
+                      <MdOutlineShoppingBag className="mr-2" />{' '}
+                      {outOfStock ? 'Stock Out' : 'Order Now'}
                     </button>
                     {/* Modal */}
                     <OrderModal
@@ -342,13 +435,19 @@ const ProductDetails = () => {
                     />
 
                     <button
+                      type="button"
+                      disabled={outOfStock}
                       onClick={() => {
                         const productData = getProductData();
                         if (productData) {
                           addToCart(productData, quantity);
                         }
                       }}
-                      className="flex-1 bg-primary-500 hover:bg-sec-hover-500 text-white py-2 rounded-lg flex items-center justify-center transition-colors"
+                      className={`flex-1 py-2 rounded-lg flex items-center justify-center transition-colors ${
+                        outOfStock
+                          ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                          : 'bg-primary-500 hover:bg-sec-hover-500 text-white'
+                      }`}
                     >
                       <FaShoppingCart className="mr-2" /> Add to Cart
                     </button>

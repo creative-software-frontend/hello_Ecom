@@ -25,6 +25,48 @@ const responseCache = new Map();
 const CACHE_TTL_MS = 120000;
 const STALE_TTL_MS = 1800000;
 const STORAGE_PREFIX = 'hb_api_cache_v1:';
+export const STOCK_UPDATED_EVENT = 'hb:stock-updated';
+
+const PRODUCT_CACHE_PREFIXES = [
+  'products:',
+  'product-details:',
+  'product-categories',
+];
+
+/** Clear cached product listings and details so updated stock is fetched fresh. */
+export const invalidateProductCache = () => {
+  for (const key of Array.from(responseCache.keys())) {
+    if (PRODUCT_CACHE_PREFIXES.some(prefix => key.startsWith(prefix))) {
+      responseCache.delete(key);
+    }
+  }
+  try {
+    const toRemove = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const storageKey = window.localStorage.key(i);
+      if (!storageKey || !storageKey.startsWith(STORAGE_PREFIX)) continue;
+      const cacheKey = storageKey.slice(STORAGE_PREFIX.length);
+      if (PRODUCT_CACHE_PREFIXES.some(prefix => cacheKey.startsWith(prefix))) {
+        toRemove.push(storageKey);
+      }
+    }
+    toRemove.forEach(k => window.localStorage.removeItem(k));
+  } catch {
+    // Ignore storage access errors.
+  }
+};
+
+/** Invalidate product caches and notify mounted views to refresh stock. */
+export const notifyStockUpdated = (items = []) => {
+  invalidateProductCache();
+  try {
+    window.dispatchEvent(
+      new CustomEvent(STOCK_UPDATED_EVENT, { detail: { items } })
+    );
+  } catch {
+    // Ignore CustomEvent errors in restricted environments.
+  }
+};
 
 const readStoredCache = key => {
   try {
@@ -68,56 +110,62 @@ const refreshCacheEntry = (key, fetcher) => {
 const cachedGet = async (
   key,
   fetcher,
-  { staleWhileRevalidate = true } = {}
+  { staleWhileRevalidate = true, forceRefresh = false } = {}
 ) => {
-  let cached = responseCache.get(key);
-  if (!cached) {
-    cached = readStoredCache(key);
-    if (cached) responseCache.set(key, cached);
-  }
-
-  if (cached) {
-    const age = Date.now() - cached.ts;
-    if (age < CACHE_TTL_MS) {
-      return cached.data;
+  if (!forceRefresh) {
+    let cached = responseCache.get(key);
+    if (!cached) {
+      cached = readStoredCache(key);
+      if (cached) responseCache.set(key, cached);
     }
-    if (staleWhileRevalidate && age < STALE_TTL_MS) {
-      refreshCacheEntry(key, fetcher).catch(() => {});
-      return cached.data;
+
+    if (cached) {
+      const age = Date.now() - cached.ts;
+      if (age < CACHE_TTL_MS) {
+        return cached.data;
+      }
+      if (staleWhileRevalidate && age < STALE_TTL_MS) {
+        refreshCacheEntry(key, fetcher).catch(() => {});
+        return cached.data;
+      }
     }
   }
 
   return refreshCacheEntry(key, fetcher);
 };
 
-const fetchProductsRaw = async cleanParams => {
+const fetchProductsRaw = async (cleanParams, options = {}) => {
   const sortedParams = Object.fromEntries(
     Object.entries(cleanParams).sort(([a], [b]) => a.localeCompare(b))
   );
   const cacheKey = `products:${JSON.stringify(sortedParams)}`;
-  return cachedGet(cacheKey, async () => {
-    const client = createClient();
-    const response = await client.get('/api/v1/products', {
-      params: sortedParams,
-    });
-    const rawList = response?.data?.data ?? [];
-    const meta = response?.data?.meta ?? {
-      current_page: Number(response?.data?.current_page) || 1,
-      last_page: Number(response?.data?.last_page) || 1,
-      total: rawList.length,
-    };
-    return {
-      items: Array.isArray(rawList)
-        ? rawList.map(normalizeProduct).filter(Boolean)
-        : [],
-      meta,
-      links: response?.data?.links ?? null,
-    };
-  });
+  return cachedGet(
+    cacheKey,
+    async () => {
+      const client = createClient();
+      const response = await client.get('/api/v1/products', {
+        params: sortedParams,
+      });
+      const rawList = response?.data?.data ?? [];
+      const meta = response?.data?.meta ?? {
+        current_page: Number(response?.data?.current_page) || 1,
+        last_page: Number(response?.data?.last_page) || 1,
+        total: rawList.length,
+      };
+      return {
+        items: Array.isArray(rawList)
+          ? rawList.map(normalizeProduct).filter(Boolean)
+          : [],
+        meta,
+        links: response?.data?.links ?? null,
+      };
+    },
+    options
+  );
 };
 
 /** Fetch paginated products from GET /api/v1/products. */
-export const fetchProducts = async (params = {}) => {
+export const fetchProducts = async (params = {}, options = {}) => {
   const cleanParams = Object.fromEntries(
     Object.entries(params).filter(
       ([, v]) => v !== '' && v !== null && v !== undefined
@@ -132,7 +180,7 @@ export const fetchProducts = async (params = {}) => {
 
   // Share one initial page-1 request across Category, DiscountProducts, LatestProducts, and Products.
   if (onlyPagination && page === 1 && perPage <= 20) {
-    const base = await fetchProductsRaw({ page: 1, per_page: 20 });
+    const base = await fetchProductsRaw({ page: 1, per_page: 20 }, options);
     const total = Number(base.meta?.total ?? base.items.length);
     return {
       items: base.items.slice(0, perPage),
@@ -147,38 +195,45 @@ export const fetchProducts = async (params = {}) => {
     };
   }
 
-  return fetchProductsRaw(cleanParams);
+  return fetchProductsRaw(cleanParams, options);
 };
 
 /** Fetch single product details by slug or numeric ID from GET /api/v1/products/:slug. */
-export const fetchProductDetails = async slugOrId =>
-  cachedGet(`product-details:${String(slugOrId)}`, async () => {
-    const client = createClient();
-    try {
-      const response = await client.get(
-        `/api/v1/products/${encodeURIComponent(slugOrId)}`
-      );
-      const data = response?.data?.data;
-      return data ? normalizeProduct(data) : null;
-    } catch (err) {
-      if (err?.response?.status === 404 && /^\d+$/.test(String(slugOrId))) {
-        const listRes = await fetchProducts({ page: 1, per_page: 20 });
-        const matched = listRes.items.find(
-          item => String(item.id) === String(slugOrId)
+export const fetchProductDetails = async (slugOrId, options = {}) =>
+  cachedGet(
+    `product-details:${String(slugOrId)}`,
+    async () => {
+      const client = createClient();
+      try {
+        const response = await client.get(
+          `/api/v1/products/${encodeURIComponent(slugOrId)}`
         );
-        if (matched?.slug && String(matched.slug) !== String(slugOrId)) {
-          const detailRes = await client.get(
-            `/api/v1/products/${encodeURIComponent(matched.slug)}`
+        const data = response?.data?.data;
+        return data ? normalizeProduct(data) : null;
+      } catch (err) {
+        if (err?.response?.status === 404 && /^\d+$/.test(String(slugOrId))) {
+          const listRes = await fetchProducts(
+            { page: 1, per_page: 20 },
+            options
           );
-          if (detailRes?.data?.data) {
-            return normalizeProduct(detailRes.data.data);
+          const matched = listRes.items.find(
+            item => String(item.id) === String(slugOrId)
+          );
+          if (matched?.slug && String(matched.slug) !== String(slugOrId)) {
+            const detailRes = await client.get(
+              `/api/v1/products/${encodeURIComponent(matched.slug)}`
+            );
+            if (detailRes?.data?.data) {
+              return normalizeProduct(detailRes.data.data);
+            }
+            return matched;
           }
-          return matched;
         }
+        throw err;
       }
-      throw err;
-    }
-  });
+    },
+    options
+  );
 
 /** Derive product categories from the shared /api/v1/products listing. */
 export const fetchProductCategories = async () =>
@@ -309,10 +364,16 @@ export const validateCoupon = async (code, subtotal) => {
 /** Create order via POST /api/v1/orders. */
 export const createOrder = async payload => {
   const client = createClient();
-  const res = await client.post('/api/v1/orders', payload, {
-    headers: { 'Content-Type': 'application/json' },
-  });
-  return res?.data;
+  try {
+    const res = await client.post('/api/v1/orders', payload, {
+      headers: { 'Content-Type': 'application/json' },
+    });
+    notifyStockUpdated(payload?.items || []);
+    return res?.data;
+  } catch (err) {
+    notifyStockUpdated(payload?.items || []);
+    throw err;
+  }
 };
 
 /** Track order via GET /api/v1/orders/track?order_number=...&phone=... */

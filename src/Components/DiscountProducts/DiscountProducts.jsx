@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FaTags } from 'react-icons/fa';
 import ProductSliderSection from '../ProductSliderSection/ProductSliderSection';
-import { fetchProducts } from '../../services/api';
+import { fetchProducts, STOCK_UPDATED_EVENT } from '../../services/api';
 
 const getDiscountPercent = product => {
   if (product?.discount_percent > 0) return Number(product.discount_percent);
@@ -21,17 +21,31 @@ const DiscountProducts = () => {
   const [products, setProducts] = useState([]);
 
   useEffect(() => {
-    const fetchDiscountProducts = async () => {
+    let active = true;
+    const fetchDiscountProducts = async (forceRefresh = false) => {
       try {
-        const { items } = await fetchProducts({ per_page: 20, page: 1 });
+        const { items } = await fetchProducts(
+          { per_page: 20, page: 1 },
+          { forceRefresh }
+        );
+        if (!active) return;
         setProducts(getTopDiscounted(Array.isArray(items) ? items : []));
       } catch (error) {
         console.error('Error fetching discount products:', error);
-        setProducts([]);
+        if (active && !forceRefresh) setProducts([]);
       }
     };
 
-    fetchDiscountProducts();
+    fetchDiscountProducts(false);
+
+    const handleStockUpdated = () => {
+      fetchDiscountProducts(true);
+    };
+    window.addEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    };
   }, []);
 
   return (

@@ -17,7 +17,18 @@ const SingleOrder = () => {
   const { order, customer, product, deliveryCharge } = location.state || {};
 
   if (!customer || !product) {
-    return <p>কোনো অর্ডার ডাটা পাওয়া যায়নি।</p>;
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center px-4 text-center">
+        <p className="text-lg text-gray-700 mb-4">কোনো অর্ডার ডাটা পাওয়া যায়নি।</p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="bg-sec-500 hover:bg-sec-hover-500 text-white px-6 py-2.5 rounded-lg font-medium transition-colors"
+        >
+          হোম পেজে ফিরে যান
+        </button>
+      </div>
+    );
   }
 
   // Calculate totals
@@ -25,7 +36,7 @@ const SingleOrder = () => {
   const productPrice = Number(product.sale_price ?? product.price ?? 0) * qty;
   const delivery = Number(order?.delivery_charge ?? deliveryCharge ?? 0);
   const finalTotal = Number(order?.total_amount ?? productPrice + delivery);
-  const orderNumber = order?.order_number || Math.floor(Math.random() * 1000000);
+  const orderNumber = order?.order_number || 'N/A';
 
   return (
     <div className="min-h-screen bg-green-50 py-8 px-4 font-sans">
@@ -263,7 +274,15 @@ const SingleOrder = () => {
             <FaTruck className="mr-3 text-lg" />
             Track Your Order
           </button>
-          <button className="flex-1 bg-white border border-gray-300 hover:bg-hover-500 text-text-2-500 py-4 px-6 rounded-lg flex items-center justify-center font-medium shadow-sm transition-colors">
+          <button
+            type="button"
+            onClick={() =>
+              document
+                .querySelector('footer')
+                ?.scrollIntoView({ behavior: 'smooth' })
+            }
+            className="flex-1 bg-white border border-gray-300 hover:bg-hover-500 text-text-2-500 py-4 px-6 rounded-lg flex items-center justify-center font-medium shadow-sm transition-colors"
+          >
             <FaHeadset className="mr-3 text-lg" />
             Contact Support
           </button>

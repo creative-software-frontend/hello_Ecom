@@ -3,7 +3,13 @@ import { createPortal } from 'react-dom';
 import { FaTimes, FaPhone, FaMapMarkerAlt, FaTruck } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { handleImageError, resolveImageUrl } from '../../data/catalog';
+import {
+  getAvailableStock,
+  handleImageError,
+  isProductOutOfStock,
+  isVariantOutOfStock,
+  resolveImageUrl,
+} from '../../data/catalog';
 import {
   createOrder,
   fetchDeliveryFee,
@@ -27,6 +33,7 @@ const OrderModal = ({
   const [submitting, setSubmitting] = useState(false);
   const [loadedVariants, setLoadedVariants] = useState([]);
   const [internalVariant, setInternalVariant] = useState(null);
+  const [freshProduct, setFreshProduct] = useState(null);
   const [loadingVariants, setLoadingVariants] = useState(false);
 
   const navigate = useNavigate();
@@ -35,53 +42,52 @@ const OrderModal = ({
     if (!isOpen || !product) {
       setLoadedVariants([]);
       setInternalVariant(null);
+      setFreshProduct(null);
       setLoadingVariants(false);
-      return;
-    }
-
-    if (selectedVariant) {
-      setLoadedVariants(
-        Array.isArray(product.variants) ? product.variants : []
-      );
-      setInternalVariant(selectedVariant);
       return;
     }
 
     const existingVariants = Array.isArray(product.variants)
       ? product.variants
       : [];
-    if (existingVariants.length > 0) {
+    setFreshProduct(product);
+    if (selectedVariant) {
+      setLoadedVariants(existingVariants);
+      setInternalVariant(selectedVariant);
+    } else if (existingVariants.length > 0) {
       const def =
-        existingVariants.find(v => Number(v.stock_quantity) > 0) ||
+        existingVariants.find(v => !isVariantOutOfStock(v)) ||
         existingVariants[0];
       setLoadedVariants(existingVariants);
       setInternalVariant(def);
-      return;
-    }
-
-    if (product.product_type !== 'variant') {
-      setLoadedVariants([]);
-      setInternalVariant(null);
-      return;
     }
 
     let active = true;
     setLoadingVariants(true);
-    fetchProductDetails(product.slug || product.id)
+    fetchProductDetails(product.slug || product.id, { forceRefresh: true })
       .then(details => {
-        if (!active) return;
-        const variants = Array.isArray(details?.variants)
+        if (!active || !details) return;
+        setFreshProduct(details);
+        const variants = Array.isArray(details.variants)
           ? details.variants
           : [];
         setLoadedVariants(variants);
-        const def =
-          variants.find(v => Number(v.stock_quantity) > 0) ||
-          variants[0] ||
-          null;
-        setInternalVariant(def);
+
+        if (selectedVariant) {
+          const matched = variants.find(
+            v => Number(v.id) === Number(selectedVariant.id)
+          );
+          setInternalVariant(matched || selectedVariant);
+        } else {
+          const def =
+            variants.find(v => !isVariantOutOfStock(v)) ||
+            variants[0] ||
+            null;
+          setInternalVariant(def);
+        }
       })
       .catch(() => {
-        if (active) {
+        if (active && !selectedVariant && existingVariants.length === 0) {
           setLoadedVariants([]);
           setInternalVariant(null);
         }
@@ -95,11 +101,24 @@ const OrderModal = ({
     };
   }, [isOpen, product, selectedVariant]);
 
-  const activeVariant = selectedVariant || internalVariant;
+  const effectiveProduct = freshProduct || product;
+  const activeVariant =
+    internalVariant ||
+    (selectedVariant &&
+      loadedVariants.find(v => Number(v.id) === Number(selectedVariant.id))) ||
+    selectedVariant;
   const qty = Math.max(1, Number(quantity) || 1);
+  const outOfStock = effectiveProduct
+    ? isProductOutOfStock(effectiveProduct, activeVariant)
+    : false;
+  const availableStock = effectiveProduct
+    ? getAvailableStock(effectiveProduct, activeVariant)
+    : null;
+  const insufficientStock =
+    !outOfStock && availableStock !== null && qty > availableStock;
   const unitPrice = activeVariant
     ? Number(activeVariant.price)
-    : Number(product?.sale_price ?? product?.price ?? 0);
+    : Number(effectiveProduct?.sale_price ?? effectiveProduct?.price ?? 0);
   const subtotal = unitPrice * qty;
 
   useEffect(() => {
@@ -153,8 +172,19 @@ const OrderModal = ({
       return;
     }
 
+    if (outOfStock) {
+      toast.error('দুঃখিত, এই পণ্যটি বর্তমানে স্টক আউট।');
+      return;
+    }
+
+    if (insufficientStock) {
+      toast.warning(`দুঃখিত, এই পণ্যটির মাত্র ${availableStock}টি স্টকে আছে।`);
+      return;
+    }
+
     if (
-      (product.product_type === 'variant' || loadedVariants.length > 0) &&
+      (effectiveProduct.product_type === 'variant' ||
+        loadedVariants.length > 0) &&
       !activeVariant
     ) {
       toast.warning('একটি অপশন নির্বাচন করুন।');
@@ -162,8 +192,8 @@ const OrderModal = ({
     }
 
     const orderProduct = {
-      ...product,
-      image: activeVariant?.image || product.image,
+      ...effectiveProduct,
+      image: activeVariant?.image || effectiveProduct.image,
       sale_price: unitPrice,
       variant_id: activeVariant?.id ?? null,
       variant_name: activeVariant?.name ?? null,
@@ -181,7 +211,7 @@ const OrderModal = ({
         delivery_address: formData.address.trim(),
         items: [
           {
-            product_id: Number(product.id),
+            product_id: Number(effectiveProduct.id),
             variant_id: activeVariant?.id ? Number(activeVariant.id) : null,
             qty,
           },
@@ -207,6 +237,24 @@ const OrderModal = ({
         err?.response?.data?.message ||
         'অর্ডার সাবমিট করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
       toast.error(msg);
+      fetchProductDetails(effectiveProduct.slug || effectiveProduct.id, {
+        forceRefresh: true,
+      })
+        .then(details => {
+          if (!details) return;
+          setFreshProduct(details);
+          const variants = Array.isArray(details.variants)
+            ? details.variants
+            : [];
+          setLoadedVariants(variants);
+          if (activeVariant) {
+            const matched = variants.find(
+              v => Number(v.id) === Number(activeVariant.id)
+            );
+            if (matched) setInternalVariant(matched);
+          }
+        })
+        .catch(() => {});
     } finally {
       setSubmitting(false);
     }
@@ -231,25 +279,35 @@ const OrderModal = ({
         <div className="p-5 flex gap-4 border-b">
           <img
             src={resolveImageUrl(
-              activeVariant?.image || product.image,
+              activeVariant?.image || effectiveProduct.image,
               'product'
             )}
-            alt={product.title || product.name}
+            alt={effectiveProduct.title || effectiveProduct.name}
             referrerPolicy="no-referrer"
             onError={handleImageError}
             className="w-20 h-20 object-cover rounded-md"
           />
           <div className="flex-1">
             <h3 className="font-semibold text-text-2-500">
-              {product.title || product.name}
+              {effectiveProduct.title || effectiveProduct.name}
               {activeVariant?.name ? ` (${activeVariant.name})` : ''}
             </h3>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <p className="text-gray-600 text-sm font-medium">{qty}x</p>
               <p className="text-lg font-semibold text-sec-500">
-                <span className="text-xl font-bold text-primary">৳</span>{' '}
+                <span className="text-xl font-bold text-sec-500">৳</span>{' '}
                 {unitPrice.toFixed(2)}
               </p>
+              {outOfStock && (
+                <span className="bg-red-100 text-red-700 text-xs font-semibold px-2 py-0.5 rounded">
+                  Stock Out
+                </span>
+              )}
+              {insufficientStock && (
+                <span className="bg-amber-100 text-amber-800 text-xs font-semibold px-2 py-0.5 rounded">
+                  মাত্র {availableStock}টি স্টকে আছে
+                </span>
+              )}
             </div>
             {!selectedVariant && loadingVariants && (
               <p className="text-xs text-gray-500 mt-1">Loading options...</p>
@@ -257,7 +315,7 @@ const OrderModal = ({
             {!selectedVariant && loadedVariants.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {loadedVariants.map(variant => {
-                  const out = Number(variant.stock_quantity ?? 0) <= 0;
+                  const out = isVariantOutOfStock(variant);
                   const isSelected = activeVariant?.id === variant.id;
                   return (
                     <button
@@ -353,7 +411,7 @@ const OrderModal = ({
                   value="inside_dhaka"
                   checked={formData.deliveryOption === 'inside_dhaka'}
                   onChange={handleInputChange}
-                  className="text-green-500 focus:ring-main-500"
+                  className="text-green-500 focus:ring-green-500"
                 />
                 <span className="ml-2">
                   ঢাকার ভিতরে (৳{' '}
@@ -413,10 +471,16 @@ const OrderModal = ({
             </button>
             <button
               type="submit"
-              disabled={submitting || loadingVariants}
-              className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 text-white py-2 rounded-md"
+              disabled={
+                submitting || loadingVariants || outOfStock || insufficientStock
+              }
+              className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 disabled:cursor-not-allowed text-white py-2 rounded-md"
             >
-              {submitting ? 'অপেক্ষা করুন...' : 'অর্ডার করুন'}
+              {submitting
+                ? 'অপেক্ষা করুন...'
+                : outOfStock
+                  ? 'স্টক আউট'
+                  : 'অর্ডার করুন'}
             </button>
           </div>
         </form>

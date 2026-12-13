@@ -10,7 +10,8 @@ import {
   FaEnvelope,
   FaMapMarkerAlt,
 } from 'react-icons/fa';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { resolveImageUrl } from '../../data/catalog';
 import {
   fetchContactInfo,
   fetchLogos,
@@ -19,6 +20,7 @@ import {
 } from '../../services/api';
 
 const Footer = () => {
+  const navigate = useNavigate();
   const [footerLogo, setFooterLogo] = useState(Logo);
   const [contact, setContact] = useState({
     phone: '',
@@ -41,7 +43,7 @@ const Footer = () => {
         const found =
           logos.find(l => l.type === 'footer_logo') ||
           logos.find(l => l.type === 'website_logo');
-        if (found?.file_path) setFooterLogo(found.file_path);
+        if (found?.file_path) setFooterLogo(resolveImageUrl(found.file_path, ''));
       })
       .catch(() => {});
 
@@ -173,12 +175,20 @@ const Footer = () => {
                 </Link>
               </li>
               <li>
-                <a
-                  href="#featured-products"
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigate('/');
+                    setTimeout(() => {
+                      document
+                        .getElementById('featured-products')
+                        ?.scrollIntoView({ behavior: 'smooth' });
+                    }, 100);
+                  }}
                   className="text-text-1-500 hover:text-gray-400 transition-colors"
                 >
                   Products
-                </a>
+                </button>
               </li>
               <li>
                 <Link
@@ -270,6 +280,7 @@ const Footer = () => {
             <Link
               className="text-blue-400"
               target="_blank"
+              rel="noopener noreferrer"
               to="https://creativesoftware.com.bd/"
             >
               Creative Software

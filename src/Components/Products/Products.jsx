@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import ProductsCard from '../ProductCard/ProductsCard';
 import Spinner from '../../Shared/Spinner/Spinner';
-import { fetchProducts } from '../../services/api';
+import { fetchProducts, STOCK_UPDATED_EVENT } from '../../services/api';
 import { useCarousel } from '../../hooks/useCarousel';
 
 const ITEMS_PER_PAGE = 8;
@@ -15,27 +15,45 @@ const Products = () => {
   const [lastPage, setLastPage] = useState(1);
 
   useEffect(() => {
-    const load = async page => {
+    let active = true;
+    const load = async (page, forceRefresh = false) => {
       try {
-        setLoading(true);
-        setError('');
-        const { items, meta } = await fetchProducts({
-          page,
-          per_page: ITEMS_PER_PAGE,
-        });
+        if (!forceRefresh) {
+          setLoading(true);
+          setError('');
+        }
+        const { items, meta } = await fetchProducts(
+          {
+            page,
+            per_page: ITEMS_PER_PAGE,
+          },
+          { forceRefresh }
+        );
+        if (!active) return;
         setProducts(Array.isArray(items) ? items : []);
         setCurrentPage(Number(meta?.current_page) || page);
         setLastPage(Number(meta?.last_page) || 1);
       } catch (err) {
         console.error('Error fetching products:', err);
-        setProducts([]);
-        setError('Failed to load products from API.');
+        if (active && !forceRefresh) {
+          setProducts([]);
+          setError('Failed to load products from API.');
+        }
       } finally {
-        setLoading(false);
+        if (active && !forceRefresh) setLoading(false);
       }
     };
 
-    load(currentPage);
+    load(currentPage, false);
+
+    const handleStockUpdated = () => {
+      load(currentPage, true);
+    };
+    window.addEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    };
   }, [currentPage]);
 
   const {

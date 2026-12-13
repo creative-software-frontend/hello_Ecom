@@ -1,22 +1,36 @@
 import React, { useEffect, useState } from 'react';
 import { FaFire } from 'react-icons/fa';
 import ProductSliderSection from '../ProductSliderSection/ProductSliderSection';
-import { fetchProducts } from '../../services/api';
+import { fetchProducts, STOCK_UPDATED_EVENT } from '../../services/api';
 
 const LatestProducts = () => {
   const [products, setProducts] = useState([]);
 
   useEffect(() => {
-    const loadLatest = async () => {
+    let active = true;
+    const loadLatest = async (forceRefresh = false) => {
       try {
-        const { items } = await fetchProducts({ per_page: 12, page: 1 });
+        const { items } = await fetchProducts(
+          { per_page: 12, page: 1 },
+          { forceRefresh }
+        );
+        if (!active) return;
         setProducts(Array.isArray(items) ? items : []);
       } catch (error) {
         console.error('Error fetching latest products:', error);
-        setProducts([]);
+        if (active && !forceRefresh) setProducts([]);
       }
     };
-    loadLatest();
+    loadLatest(false);
+
+    const handleStockUpdated = () => {
+      loadLatest(true);
+    };
+    window.addEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener(STOCK_UPDATED_EVENT, handleStockUpdated);
+    };
   }, []);
 
   return (

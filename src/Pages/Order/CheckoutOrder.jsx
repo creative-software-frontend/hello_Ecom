@@ -17,7 +17,18 @@ const CheckoutOrder = () => {
   const { order, customer, cartItems, deliveryCharge } = location.state || {};
 
   if (!customer || !cartItems) {
-    return <p>কোনো অর্ডার ডাটা পাওয়া যায়নি।</p>;
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center px-4 text-center">
+        <p className="text-lg text-gray-700 mb-4">কোনো অর্ডার ডাটা পাওয়া যায়নি।</p>
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="bg-sec-500 hover:bg-sec-hover-500 text-white px-6 py-2.5 rounded-lg font-medium transition-colors"
+        >
+          হোম পেজে ফিরে যান
+        </button>
+      </div>
+    );
   }
 
   // Proper decimal handling with consistent price calculation
@@ -44,7 +55,7 @@ const CheckoutOrder = () => {
   const finalTotal = Number(
     order?.total_amount ?? parseFloat((subtotal + delivery).toFixed(2))
   );
-  const orderNumber = order?.order_number || Math.floor(Math.random() * 1000000);
+  const orderNumber = order?.order_number || 'N/A';
 
   // Grand total from cartItems (same as subtotal in this context)
   const grandTotal = subtotal;
@@ -221,7 +232,7 @@ const CheckoutOrder = () => {
                   );
                   return (
                     <tr
-                      key={item.id}
+                      key={item.cartKey || `${item.id}_${item.variant_id ?? 'default'}`}
                       className="border-b border-gray-200 hover:bg-gray-50"
                     >
                       <td className="py-3 px-4">
@@ -299,7 +310,15 @@ const CheckoutOrder = () => {
             <FaTruck className="mr-3 text-lg" />
             Track Your Order
           </button>
-          <button className="flex-1 bg-white border border-gray-300 hover:bg-hover-500 text-text-2-500 py-4 px-6 rounded-lg flex items-center justify-center font-medium shadow-sm transition-colors">
+          <button
+            type="button"
+            onClick={() =>
+              document
+                .querySelector('footer')
+                ?.scrollIntoView({ behavior: 'smooth' })
+            }
+            className="flex-1 bg-white border border-gray-300 hover:bg-hover-500 text-text-2-500 py-4 px-6 rounded-lg flex items-center justify-center font-medium shadow-sm transition-colors"
+          >
             <FaHeadset className="mr-3 text-lg" />
             Contact Support
           </button>

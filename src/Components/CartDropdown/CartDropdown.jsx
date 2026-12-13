@@ -1,5 +1,5 @@
 // src/Components/CartDropdown/CartDropdown.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { useCart } from '../../Context/CartContext';
 import {
   FaTrash,
@@ -8,11 +8,14 @@ import {
   FaArrowRight,
   FaTimes,
 } from 'react-icons/fa';
-import CheckoutModal from '../Modal/CheckoutModal';
-import { handleImageError, resolveImageUrl } from '../../data/catalog';
+import {
+  getAvailableStock,
+  handleImageError,
+  isProductOutOfStock,
+  resolveImageUrl,
+} from '../../data/catalog';
 
 const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
-  const [isModalOpen, setIsModalOpen] = useState(false);
   const { cartItems, removeFromCart, updateQuantity } = useCart();
 
   const totals = useMemo(() => {
@@ -87,10 +90,16 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
         <div className="max-h-72 overflow-y-auto">
           {cartItems.map(item => {
             const key = getKey(item);
+            const out = isProductOutOfStock(item);
+            const avail = getAvailableStock(item);
+            const atLimit =
+              out || (avail !== null && Number(item.quantity || 1) >= avail);
             return (
               <div
                 key={key}
-                className="flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150"
+                className={`flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150 ${
+                  out ? 'bg-red-50/40' : ''
+                }`}
               >
                 <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
                   <img
@@ -98,14 +107,21 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
                     alt={item.title || item.name}
                     referrerPolicy="no-referrer"
                     onError={handleImageError}
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full object-cover ${out ? 'opacity-60' : ''}`}
                   />
                 </div>
 
                 <div className="ml-3 flex-1 min-w-0">
-                  <h5 className="text-sm font-medium text-gray-800 truncate">
-                    {item.title || item.name}
-                  </h5>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h5 className="text-sm font-medium text-gray-800 truncate">
+                      {item.title || item.name}
+                    </h5>
+                    {out && (
+                      <span className="bg-red-100 text-red-700 text-[10px] font-semibold px-1.5 py-0.5 rounded">
+                        Stock Out
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-gray-500">
                     {item.variant_name || item.brand?.name || item.brand || item.category?.name || item.category || 'hello bd bazar Product'}
                   </p>
@@ -123,7 +139,8 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
                       <span className="px-2">{item.quantity || 1}</span>
                       <button
                         onClick={() => handleIncreaseQuantity(key)}
-                        className="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 text-sm"
+                        disabled={atLimit}
+                        className="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 disabled:opacity-40 disabled:cursor-not-allowed text-sm"
                       >
                         +
                       </button>
@@ -168,12 +185,6 @@ const CartDropdown = ({ setShowCart, openCheckoutModal }) => {
           </p>
         </div>
       )}
-      {/* Modal */}
-      <CheckoutModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        cartItems={cartItems}
-      />
     </div>
   );
 };

@@ -34,6 +34,13 @@ const Category = () => {
     prevSlide,
   } = useCarousel({ items: category, autoSlideMs: 4000, desktopCols: 4 });
 
+  const scrollToProducts = () => {
+    const section = document.getElementById('featured-products');
+    if (section) {
+      section.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   if (category.length === 0) return null;
 
   return (
@@ -67,7 +74,11 @@ const Category = () => {
                 <FaChevronRight />
               </button>
             </div>
-            <button className="flex items-center text-text-3-500 font-medium hover:text-primary-500 transition-colors">
+            <button
+              type="button"
+              onClick={scrollToProducts}
+              className="flex items-center text-text-3-500 font-medium hover:text-primary-500 transition-colors"
+            >
               View all categories
               <FaArrowRight className="ml-2" />
             </button>
@@ -112,7 +123,11 @@ const Category = () => {
                       <p className="text-sm text-text-4-500">
                         {cat.products_count ?? cat.products ?? 0} products
                       </p>
-                      <button className="mt-3 text-sm text-text-3-500 font-medium hover:text-hover-500s transition-colors">
+                      <button
+                        type="button"
+                        onClick={scrollToProducts}
+                        className="mt-3 text-sm text-text-3-500 font-medium hover:text-primary-500 transition-colors"
+                      >
                         Explore now
                       </button>
                     </div>

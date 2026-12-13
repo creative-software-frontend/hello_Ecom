@@ -3,11 +3,16 @@ import { FaTimes, FaPhone, FaMapMarkerAlt, FaTrash } from 'react-icons/fa';
 import { useCart } from '../../Context/CartContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { handleImageError, resolveImageUrl } from '../../data/catalog';
+import {
+  getAvailableStock,
+  handleImageError,
+  isProductOutOfStock,
+  resolveImageUrl,
+} from '../../data/catalog';
 import { createOrder, fetchDeliveryFee } from '../../services/api';
 
 const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
-  const { removeFromCart, clearCart } = useCart();
+  const { removeFromCart, clearCart, syncCartStock } = useCart();
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
     name: '',
@@ -17,6 +22,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
   });
   const [deliveryCharge, setDeliveryCharge] = useState(60);
   const [submitting, setSubmitting] = useState(false);
+  const [checkingStock, setCheckingStock] = useState(false);
 
   const productTotal = cartItems.reduce((total, item) => {
     const price = Number(
@@ -48,10 +54,36 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
     };
   }, [isOpen, formData.deliveryOption, productTotal]);
 
+  useEffect(() => {
+    if (!isOpen || !cartItems.length) return;
+    let active = true;
+    setCheckingStock(true);
+    syncCartStock()
+      .catch(() => {})
+      .finally(() => {
+        if (active) setCheckingStock(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, cartItems.length, syncCartStock]);
+
   if (!isOpen) return null;
 
   const getKey = item =>
     item.cartKey || `${item.id}_${item.variant_id ?? 'default'}`;
+
+  const getItemStockState = item => {
+    const out = isProductOutOfStock(item);
+    const avail = getAvailableStock(item);
+    const overLimit = !out && avail !== null && Number(item.quantity || 1) > avail;
+    return { out, avail, overLimit };
+  };
+
+  const hasStockIssue = cartItems.some(item => {
+    const { out, overLimit } = getItemStockState(item);
+    return out || overLimit;
+  });
 
   const handleInputChange = e => {
     const { name, value } = e.target;
@@ -62,6 +94,11 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
 
   const handleOrder = async e => {
     e.preventDefault();
+    if (!cartItems || cartItems.length === 0) {
+      toast.warning('আপনার কার্ট খালি।');
+      return;
+    }
+
     const { name, mobile, address, deliveryOption } = formData;
 
     if (!name.trim() || !mobile.trim() || !address.trim()) {
@@ -74,8 +111,24 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
       return;
     }
 
+    if (hasStockIssue) {
+      toast.error('কার্টে স্টক আউট পণ্য আছে। অর্ডার করতে সেগুলো Delete করুন।');
+      return;
+    }
+
     try {
       setSubmitting(true);
+      const syncedItems = await syncCartStock();
+      const latestItems = Array.isArray(syncedItems) ? syncedItems : cartItems;
+      const stockProblem = latestItems.some(item => {
+        const { out, overLimit } = getItemStockState(item);
+        return out || overLimit;
+      });
+      if (stockProblem) {
+        toast.error('কার্টে স্টক আউট পণ্য আছে। অর্ডার করতে সেগুলো Delete করুন।');
+        return;
+      }
+
       const deliveryArea =
         deliveryOption === 'inside_dhaka' ? 'Dhaka' : 'Outside Dhaka';
       const res = await createOrder({
@@ -83,7 +136,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
         customer_phone: mobile.trim(),
         delivery_area: deliveryArea,
         delivery_address: address.trim(),
-        items: cartItems.map(item => ({
+        items: latestItems.map(item => ({
           product_id: Number(item.id),
           variant_id: item.variant_id ? Number(item.variant_id) : null,
           qty: Number(item.quantity || 1),
@@ -100,7 +153,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
         state: {
           order: apiOrder,
           customer: formData,
-          cartItems,
+          cartItems: latestItems,
           total: Number(apiOrder?.total_amount ?? finalTotal),
           deliveryCharge: Number(apiOrder?.delivery_charge ?? deliveryCharge),
           productTotal: Number(apiOrder?.subtotal ?? productTotal),
@@ -111,6 +164,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
         err?.response?.data?.message ||
         'অর্ডার সাবমিট করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
       toast.error(msg);
+      syncCartStock().catch(() => {});
     } finally {
       setSubmitting(false);
     }
@@ -137,10 +191,13 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
         <div className="max-h-72 overflow-y-auto">
           {cartItems.map(item => {
             const key = getKey(item);
+            const { out, avail, overLimit } = getItemStockState(item);
             return (
               <div
                 key={key}
-                className="flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150"
+                className={`flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150 ${
+                  out ? 'bg-red-50/40' : ''
+                }`}
               >
                 <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
                   <img
@@ -148,18 +205,32 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
                     alt={item.title || item.name}
                     referrerPolicy="no-referrer"
                     onError={handleImageError}
-                    className="w-full h-full object-cover"
+                    className={`w-full h-full object-cover ${out ? 'opacity-60' : ''}`}
                   />
                 </div>
 
                 <div className="ml-3 flex-1 min-w-0">
-                  <h5 className="text-sm font-medium text-gray-800 truncate">
-                    {item.title || item.name}
-                  </h5>
+                  <div className="flex items-center flex-wrap gap-1.5">
+                    <h5 className="text-sm font-medium text-gray-800 truncate">
+                      {item.title || item.name}
+                    </h5>
+                    {out && (
+                      <span className="bg-red-100 text-red-700 text-[11px] font-semibold px-2 py-0.5 rounded">
+                        Stock Out
+                      </span>
+                    )}
+                    {overLimit && (
+                      <span className="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded">
+                        মাত্র {avail}টি স্টকে আছে
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-gray-500">
                     {item.variant_name ||
                       item.brand?.name ||
+                      item.brand ||
                       item.category?.name ||
+                      item.category ||
                       'hello bd bazar Product'}
                   </p>
                   <div className="flex items-center justify-between mt-1">
@@ -300,6 +371,12 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
             </div>
           </div>
 
+          {hasStockIssue && (
+            <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
+              কার্টে স্টক আউট বা স্টকের চেয়ে বেশি পণ্য আছে। অর্ডার করতে অনুগ্রহ করে সেগুলো Delete করুন।
+            </div>
+          )}
+
           <div className="flex space-x-3">
             <button
               type="button"
@@ -310,10 +387,19 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 text-white py-2.5 rounded-md font-medium transition-colors"
+              disabled={
+                submitting ||
+                checkingStock ||
+                cartItems.length === 0 ||
+                hasStockIssue
+              }
+              className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 disabled:cursor-not-allowed text-white py-2.5 rounded-md font-medium transition-colors"
             >
-              {submitting ? 'অপেক্ষা করুন...' : 'অর্ডার করুন'}
+              {submitting
+                ? 'অপেক্ষা করুন...'
+                : checkingStock
+                  ? 'স্টক যাচাই হচ্ছে...'
+                  : 'অর্ডার করুন'}
             </button>
           </div>
         </form>

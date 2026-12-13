@@ -1,24 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Logo from '../../assets/logo.png';
 import Marquee from 'react-fast-marquee';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../../Context/CartContext';
 import CartDropdown from '../../Components/CartDropdown/CartDropdown';
 import CheckoutModal from '../../Components/Modal/CheckoutModal';
 import {
   handleImageError,
+  isProductOutOfStock,
   resolveImageUrl,
   stripHtml,
 } from '../../data/catalog';
 import { fetchContactInfo, fetchLogos, fetchProducts } from '../../services/api';
 
 const Navbar = () => {
+  const navigate = useNavigate();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const { cartItems, totalQuantity, showCart, setShowCart } = useCart();
   const [searchResults, setSearchResults] = useState([]);
-  const [typingTimeout, setTypingTimeout] = useState(0);
+  const typingTimeoutRef = useRef(null);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [headerLogo, setHeaderLogo] = useState(Logo);
   const [helpLine, setHelpLine] = useState('+8801700000000');
@@ -31,7 +33,7 @@ const Navbar = () => {
         const found =
           logos.find(l => l.type === 'header_logo') ||
           logos.find(l => l.type === 'website_logo');
-        if (found?.file_path) setHeaderLogo(found.file_path);
+        if (found?.file_path) setHeaderLogo(resolveImageUrl(found.file_path, ''));
       })
       .catch(() => {});
 
@@ -44,6 +46,7 @@ const Navbar = () => {
 
     return () => {
       active = false;
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     };
   }, []);
 
@@ -51,15 +54,22 @@ const Navbar = () => {
     const value = e.target.value;
     setSearchQuery(value);
 
-    // Clear previous timeout
-    if (typingTimeout) clearTimeout(typingTimeout);
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
 
-    // Set new timeout
-    const timeout = setTimeout(() => {
+    typingTimeoutRef.current = setTimeout(() => {
       fetchResults(value);
-    }, 500); // 500ms debounce
+    }, 500);
+  };
 
-    setTypingTimeout(timeout);
+  const handleViewAllResults = () => {
+    setIsSearchFocused(false);
+    setIsMenuOpen(false);
+    navigate('/');
+    setTimeout(() => {
+      document
+        .getElementById('featured-products')
+        ?.scrollIntoView({ behavior: 'smooth' });
+    }, 100);
   };
 
   const fetchResults = async query => {
@@ -174,15 +184,24 @@ const Navbar = () => {
                           )}
                         </p>
                       </div>
-                      <div className="ml-2">
+                      <div className="ml-2 text-right">
                         <span className="text-green-600 font-semibold">
                           ৳{item.sale_price ?? item.price}
                         </span>
+                        {isProductOutOfStock(item) && (
+                          <span className="block text-[10px] font-semibold text-red-600">
+                            Stock Out
+                          </span>
+                        )}
                       </div>
                     </Link>
                   ))}
                   <div className="px-4 py-3 bg-gray-50 text-center">
-                    <button className="text-green-600 text-sm font-medium hover:text-green-700">
+                    <button
+                      type="button"
+                      onMouseDown={handleViewAllResults}
+                      className="text-green-600 text-sm font-medium hover:text-green-700"
+                    >
                       View all results
                     </button>
                   </div>
@@ -333,12 +352,16 @@ const Navbar = () => {
                         <Link
                           key={item.id}
                           to={`/product-details/${item.slug || item.id}`}
+                          onClick={() => {
+                            setIsSearchFocused(false);
+                            setIsMenuOpen(false);
+                          }}
                           className="flex items-center px-4 py-3 hover:bg-green-50 transition-colors border-b border-gray-100 last:border-b-0"
                         >
                           <div className="flex-shrink-0 mr-3">
                             <img
                               src={resolveImageUrl(item.image, 'product')}
-                              alt={item.name}
+                              alt={item.title || item.name}
                               referrerPolicy="no-referrer"
                               onError={handleImageError}
                               className="w-10 h-10 rounded object-cover"
@@ -346,9 +369,7 @@ const Navbar = () => {
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-medium text-gray-800 truncate">
-                              {typeof item.name === 'string'
-                                ? item.name
-                                : 'Unknown Product'}
+                              {item.title || item.name || 'Unknown Product'}
                             </p>
                             <p className="text-xs text-gray-500 truncate">
                               {typeof item.category === 'string'
@@ -359,15 +380,24 @@ const Navbar = () => {
                                 : 'Unknown Category'}
                             </p>
                           </div>
-                          <div className="ml-2">
+                          <div className="ml-2 text-right">
                             <span className="text-green-600 font-semibold">
-                              ৳{item.price}
+                              ৳{item.sale_price ?? item.price}
                             </span>
+                            {isProductOutOfStock(item) && (
+                              <span className="block text-[10px] font-semibold text-red-600">
+                                Stock Out
+                              </span>
+                            )}
                           </div>
                         </Link>
                       ))}
                       <div className="px-4 py-3 bg-gray-50 text-center">
-                        <button className="text-green-600 text-sm font-medium hover:text-green-700">
+                        <button
+                          type="button"
+                          onMouseDown={handleViewAllResults}
+                          className="text-green-600 text-sm font-medium hover:text-green-700"
+                        >
                           View all results
                         </button>
                       </div>
