@@ -1,10 +1,13 @@
 import axios from 'axios';
-import { getApiBaseUrl, normalizeProduct } from '../data/catalog';
+import {
+  getApiBaseUrl,
+  getSiteConfigApiBaseUrl,
+  normalizeProduct,
+} from '../data/catalog';
 
 const clientsByBase = new Map();
 
-const createClient = () => {
-  const baseURL = getApiBaseUrl();
+const createClient = (baseURL = getApiBaseUrl()) => {
   if (!clientsByBase.has(baseURL)) {
     clientsByBase.set(
       baseURL,
@@ -24,8 +27,25 @@ const inFlightRequests = new Map();
 const responseCache = new Map();
 const CACHE_TTL_MS = 120000;
 const STALE_TTL_MS = 1800000;
-const STORAGE_PREFIX = 'hb_api_cache_v1:';
+const getStoragePrefix = () => `hb_api_cache_v3:${getApiBaseUrl()}:`;
 export const STOCK_UPDATED_EVENT = 'hb:stock-updated';
+
+// Clean up legacy unscoped caches from earlier builds so switched API hosts never linger.
+try {
+  const staleKeys = [];
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const k = window.localStorage.key(i);
+    if (
+      k &&
+      (k.startsWith('hb_api_cache_v1:') || k.startsWith('hb_api_cache_v2:'))
+    ) {
+      staleKeys.push(k);
+    }
+  }
+  staleKeys.forEach(k => window.localStorage.removeItem(k));
+} catch {
+  // Ignore storage access errors.
+}
 
 const PRODUCT_CACHE_PREFIXES = [
   'products:',
@@ -41,12 +61,13 @@ export const invalidateProductCache = () => {
     }
   }
   try {
+    const prefix = getStoragePrefix();
     const toRemove = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const storageKey = window.localStorage.key(i);
-      if (!storageKey || !storageKey.startsWith(STORAGE_PREFIX)) continue;
-      const cacheKey = storageKey.slice(STORAGE_PREFIX.length);
-      if (PRODUCT_CACHE_PREFIXES.some(prefix => cacheKey.startsWith(prefix))) {
+      if (!storageKey || !storageKey.startsWith(prefix)) continue;
+      const cacheKey = storageKey.slice(prefix.length);
+      if (PRODUCT_CACHE_PREFIXES.some(p => cacheKey.startsWith(p))) {
         toRemove.push(storageKey);
       }
     }
@@ -68,9 +89,20 @@ export const notifyStockUpdated = (items = []) => {
   }
 };
 
+export const getCachedApiData = key => {
+  const mem = responseCache.get(key);
+  if (mem?.data !== undefined) return mem.data;
+  const stored = readStoredCache(key);
+  if (stored?.data !== undefined) {
+    responseCache.set(key, stored);
+    return stored.data;
+  }
+  return null;
+};
+
 const readStoredCache = key => {
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${key}`);
+    const raw = window.localStorage.getItem(`${getStoragePrefix()}${key}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed.ts !== 'number') return null;
@@ -82,7 +114,10 @@ const readStoredCache = key => {
 
 const writeStoredCache = (key, entry) => {
   try {
-    window.localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(entry));
+    window.localStorage.setItem(
+      `${getStoragePrefix()}${key}`,
+      JSON.stringify(entry)
+    );
   } catch {
     // Ignore storage quota or private browsing errors.
   }
@@ -235,6 +270,19 @@ export const fetchProductDetails = async (slugOrId, options = {}) =>
     options
   );
 
+/** Fetch product categories tree from GET /api/v1/product-categories. */
+export const fetchMenuCategories = async (options = {}) =>
+  cachedGet(
+    'menu-categories',
+    async () => {
+      const client = createClient();
+      const res = await client.get('/api/v1/product-categories');
+      const list = res?.data?.data;
+      return Array.isArray(list) ? list : [];
+    },
+    options
+  );
+
 /** Derive product categories from the shared /api/v1/products listing. */
 export const fetchProductCategories = async () =>
   cachedGet('product-categories', async () => {
@@ -292,37 +340,53 @@ export const fetchBanners = async () =>
     return Array.isArray(res?.data?.data) ? res.data.data : [];
   });
 
-/** Fetch logos from GET /api/v1/logos. */
-export const fetchLogos = async () =>
-  cachedGet('logos', async () => {
-    const client = createClient();
-    const res = await client.get('/api/v1/logos');
-    return Array.isArray(res?.data?.data) ? res.data.data : [];
-  });
+/** Fetch logos from GET /api/v1/logos (site config API). */
+export const fetchLogos = async (options = {}) =>
+  cachedGet(
+    `site:${getSiteConfigApiBaseUrl()}:logos`,
+    async () => {
+      const client = createClient(getSiteConfigApiBaseUrl());
+      const res = await client.get('/api/v1/logos');
+      return Array.isArray(res?.data?.data) ? res.data.data : [];
+    },
+    options
+  );
 
-/** Fetch store settings from GET /api/v1/store-settings. */
-export const fetchStoreSettings = async () =>
-  cachedGet('store-settings', async () => {
-    const client = createClient();
-    const res = await client.get('/api/v1/store-settings');
-    return res?.data?.data ?? null;
-  });
+/** Fetch store settings from GET /api/v1/store-settings (site config API). */
+export const fetchStoreSettings = async (options = {}) =>
+  cachedGet(
+    `site:${getSiteConfigApiBaseUrl()}:store-settings`,
+    async () => {
+      const client = createClient(getSiteConfigApiBaseUrl());
+      const res = await client.get('/api/v1/store-settings');
+      return res?.data?.data ?? null;
+    },
+    options
+  );
 
-/** Fetch contact info from GET /api/v1/contact-info. */
-export const fetchContactInfo = async () =>
-  cachedGet('contact-info', async () => {
-    const client = createClient();
-    const res = await client.get('/api/v1/contact-info');
-    return res?.data?.data ?? null;
-  });
+/** Fetch contact info from GET /api/v1/contact-info (site config API). */
+export const fetchContactInfo = async (options = {}) =>
+  cachedGet(
+    `site:${getSiteConfigApiBaseUrl()}:contact-info`,
+    async () => {
+      const client = createClient(getSiteConfigApiBaseUrl());
+      const res = await client.get('/api/v1/contact-info');
+      return res?.data?.data ?? null;
+    },
+    options
+  );
 
-/** Fetch social links from GET /api/v1/social-links. */
-export const fetchSocialLinks = async () =>
-  cachedGet('social-links', async () => {
-    const client = createClient();
-    const res = await client.get('/api/v1/social-links');
-    return res?.data?.data ?? null;
-  });
+/** Fetch social links from GET /api/v1/social-links (site config API). */
+export const fetchSocialLinks = async (options = {}) =>
+  cachedGet(
+    `site:${getSiteConfigApiBaseUrl()}:social-links`,
+    async () => {
+      const client = createClient(getSiteConfigApiBaseUrl());
+      const res = await client.get('/api/v1/social-links');
+      return res?.data?.data ?? null;
+    },
+    options
+  );
 
 /** Fetch delivery fee from GET /api/v1/delivery-fee?district=...&subtotal=... */
 export const fetchDeliveryFee = async (district, subtotal = 0) => {

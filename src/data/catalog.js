@@ -1,8 +1,15 @@
 const DEFAULT_API_BASE_URL = 'https://app.hellobdbazar.com';
+const DEFAULT_SITE_CONFIG_API_URL = 'https://app.nextgenitsolutionbd.com';
 
 /** Return normalized API base URL from env or default live backend URL. */
 export const getApiBaseUrl = () =>
   (import.meta.env.VITE_API_URL || DEFAULT_API_BASE_URL)
+    .trim()
+    .replace(/\/+$/, '');
+
+/** Return normalized site config API base URL for footer/header/contact data. */
+export const getSiteConfigApiBaseUrl = () =>
+  (import.meta.env.VITE_SITE_CONFIG_API_URL || DEFAULT_SITE_CONFIG_API_URL)
     .trim()
     .replace(/\/+$/, '');
 
@@ -143,7 +150,11 @@ export const isProductOutOfStock = (product, variant = null) => {
 };
 
 /** Resolve full URLs directly or prepend API base path for relative asset names. */
-export const resolveImageUrl = (image, folder = 'product') => {
+export const resolveImageUrl = (
+  image,
+  folder = 'product',
+  baseUrl = getApiBaseUrl()
+) => {
   if (!image) return '/placeholder.svg';
   if (
     /^(https?:)?\/\//i.test(image) ||
@@ -152,7 +163,7 @@ export const resolveImageUrl = (image, folder = 'product') => {
   ) {
     return image;
   }
-  const base = getApiBaseUrl();
+  const base = String(baseUrl || '').trim().replace(/\/+$/, '');
   const prefix = folder ? `${folder}/` : '';
   return base ? `${base}/${prefix}${image}` : `/${prefix}${image}`;
 };
