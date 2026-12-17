@@ -11,6 +11,7 @@ import HeaderLogoFallback from '../assets/logo.png';
 import FooterLogoFallback from '../assets/logo1.png';
 import { getSiteConfigApiBaseUrl, resolveImageUrl } from '../data/catalog';
 import {
+  fetchCompanySettings,
   fetchContactInfo,
   fetchLogos,
   fetchMenuCategories,
@@ -22,17 +23,16 @@ import {
 
 const SiteConfigContext = createContext(null);
 
-const DEFAULT_MARQUEE = 'Total IT Solution';
-const DEFAULT_STORE_NAME = 'JH International';
+const DEFAULT_MARQUEE = 'Hello bd bazar';
+const DEFAULT_STORE_NAME = 'Hello bd bazar';
 const DEFAULT_STORE_DESCRIPTION =
   'Your trusted online shopping destination for quality products at affordable prices.';
-const DEFAULT_ADDRESS = 'House 123, Road 45, Gulshan 2, Dhaka-1212, Bangladesh';
-const DEFAULT_MAP_URL = 'https://maps.google.com/?q=Stellar+Dhaka';
-const DEFAULT_EMAIL = 'info@stellar.com';
-const DEFAULT_PHONE = '01400456785';
-const DEFAULT_HELPLINE = '01400456785';
-const DEFAULT_HOTLINE = '+880 1711 123456';
-const DEFAULT_SLOGAN = 'Total IT Solution';
+const DEFAULT_ADDRESS = 'Dhaka, Bangladesh';
+const DEFAULT_MAP_URL = 'https://maps.google.com/?q=Dhaka+Bangladesh';
+const DEFAULT_EMAIL = 'info@hellobdbazar.com';
+const DEFAULT_PHONE = '01412345671';
+const DEFAULT_HELPLINE = '01467899789';
+const DEFAULT_SLOGAN = 'Hello bd bazar';
 const REFRESH_THROTTLE_MS = 30000;
 
 const firstNonEmpty = (...values) => {
@@ -85,19 +85,32 @@ const pickLogoUrl = (logos, storeSettings, preferredType) => {
   return '';
 };
 
-const buildSiteConfig = ({ logos, contactInfo, socialLinks, storeSettings }) => {
-  const storeName = firstNonEmpty(storeSettings?.name);
+const buildSiteConfig = ({
+  logos,
+  contactInfo,
+  socialLinks,
+  storeSettings,
+  companySettings,
+}) => {
+  const storeName = firstNonEmpty(
+    storeSettings?.name,
+    companySettings?.office_name
+  );
   const apiPhone = firstNonEmpty(
     storeSettings?.contact?.phone,
+    companySettings?.phone,
     contactInfo?.call_use,
+    companySettings?.whatsapp,
     contactInfo?.whatsapp,
     storeSettings?.contact?.whatsapp,
-    storeSettings?.contact?.phone_2
+    storeSettings?.contact?.phone_2,
+    companySettings?.phone_2
   );
   const phone = firstNonEmpty(apiPhone, DEFAULT_PHONE);
   const rawPhone2 = firstNonEmpty(
     storeSettings?.contact?.phone_2,
-    DEFAULT_HOTLINE
+    companySettings?.phone_2,
+    companySettings?.sales_hotline
   );
   const phone2 = rawPhone2 && rawPhone2 !== phone ? rawPhone2 : '';
   const apiContactEmail =
@@ -108,7 +121,9 @@ const buildSiteConfig = ({ logos, contactInfo, socialLinks, storeSettings }) => 
       : '';
   const email = firstNonEmpty(
     storeSettings?.contact?.email,
+    companySettings?.email,
     apiContactEmail,
+    companySettings?.career,
     DEFAULT_EMAIL
   );
 
@@ -127,23 +142,32 @@ const buildSiteConfig = ({ logos, contactInfo, socialLinks, storeSettings }) => 
 
   const rawSlogan = firstNonEmpty(
     storeSettings?.slogan,
+    companySettings?.slogan,
     contactInfo?.marquee,
     storeSettings?.announcement,
     DEFAULT_SLOGAN
   );
   const whatsapp = firstNonEmpty(
     storeSettings?.contact?.whatsapp,
+    companySettings?.whatsapp,
     contactInfo?.whatsapp,
+    companySettings?.phone,
     contactInfo?.call_use,
     storeSettings?.contact?.phone,
     DEFAULT_PHONE
   );
-  const rawWhatsapp2 = firstNonEmpty(storeSettings?.contact?.whatsapp_2);
+  const rawWhatsapp2 = firstNonEmpty(
+    storeSettings?.contact?.whatsapp_2,
+    companySettings?.whatsapp_2
+  );
   const whatsapp2 =
     rawWhatsapp2 && rawWhatsapp2 !== whatsapp ? rawWhatsapp2 : '';
 
   const helpLine = firstNonEmpty(
     storeSettings?.contact?.pabx_hotline,
+    companySettings?.pabx_hotline,
+    companySettings?.sales_hotline,
+    companySettings?.phone,
     contactInfo?.call_use,
     storeSettings?.contact?.phone,
     DEFAULT_HELPLINE
@@ -157,6 +181,7 @@ const buildSiteConfig = ({ logos, contactInfo, socialLinks, storeSettings }) => 
       slogan: rawSlogan || DEFAULT_MARQUEE,
       description: firstNonEmpty(
         storeSettings?.description,
+        companySettings?.description,
         DEFAULT_STORE_DESCRIPTION
       ),
     },
@@ -171,9 +196,17 @@ const buildSiteConfig = ({ logos, contactInfo, socialLinks, storeSettings }) => 
         storeSettings?.contact?.whatsapp_2_link
       ),
       email,
-      address: firstNonEmpty(storeSettings?.contact?.address, DEFAULT_ADDRESS),
+      address: firstNonEmpty(
+        storeSettings?.contact?.address,
+        companySettings?.address,
+        DEFAULT_ADDRESS
+      ),
       mapsEmbedUrl: normalizeExternalUrl(
-        firstNonEmpty(storeSettings?.contact?.maps_embed_url, DEFAULT_MAP_URL)
+        firstNonEmpty(
+          storeSettings?.contact?.maps_embed_url,
+          companySettings?.map_url,
+          DEFAULT_MAP_URL
+        )
       ),
     },
     social: mergedSocial,
@@ -193,6 +226,7 @@ export const SiteConfigProvider = ({ children }) => {
     contactInfo: getCachedApiData(`site:${siteBase}:contact-info`),
     socialLinks: getCachedApiData(`site:${siteBase}:social-links`),
     storeSettings: getCachedApiData(`site:${siteBase}:store-settings`),
+    companySettings: getCachedApiData(`site:${siteBase}:company-settings`),
     categories: getCachedApiData('menu-categories'),
   }));
   const [resolvedLogos, setResolvedLogos] = useState({
@@ -206,14 +240,21 @@ export const SiteConfigProvider = ({ children }) => {
   const refreshSiteConfig = useCallback(async () => {
     lastFetchedAtRef.current = Date.now();
     try {
-      const [logosRes, contactRes, socialRes, settingsRes, categoriesRes] =
-        await Promise.allSettled([
-          fetchLogos({ forceRefresh: true }),
-          fetchContactInfo({ forceRefresh: true }),
-          fetchSocialLinks({ forceRefresh: true }),
-          fetchStoreSettings({ forceRefresh: true }),
-          fetchMenuCategories({ forceRefresh: true }),
-        ]);
+      const [
+        logosRes,
+        contactRes,
+        socialRes,
+        settingsRes,
+        companyRes,
+        categoriesRes,
+      ] = await Promise.allSettled([
+        fetchLogos({ forceRefresh: true }),
+        fetchContactInfo({ forceRefresh: true }),
+        fetchSocialLinks({ forceRefresh: true }),
+        fetchStoreSettings({ forceRefresh: true }),
+        fetchCompanySettings({ forceRefresh: true }),
+        fetchMenuCategories({ forceRefresh: true }),
+      ]);
 
       let nextCategories =
         categoriesRes.status === 'fulfilled' &&
@@ -250,6 +291,10 @@ export const SiteConfigProvider = ({ children }) => {
           settingsRes.status === 'fulfilled' && settingsRes.value !== null
             ? settingsRes.value
             : prev.storeSettings,
+        companySettings:
+          companyRes.status === 'fulfilled' && companyRes.value !== null
+            ? companyRes.value
+            : prev.companySettings,
         categories: nextCategories ?? prev.categories,
       }));
     } finally {
