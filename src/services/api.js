@@ -364,6 +364,18 @@ export const fetchStoreSettings = async (options = {}) =>
     options
   );
 
+/** Fetch company settings from GET /api/v1/company-settings (site config API). */
+export const fetchCompanySettings = async (options = {}) =>
+  cachedGet(
+    `site:${getSiteConfigApiBaseUrl()}:company-settings`,
+    async () => {
+      const client = createClient(getSiteConfigApiBaseUrl());
+      const res = await client.get('/api/v1/company-settings');
+      return res?.data?.data ?? null;
+    },
+    options
+  );
+
 /** Fetch contact info from GET /api/v1/contact-info (site config API). */
 export const fetchContactInfo = async (options = {}) =>
   cachedGet(

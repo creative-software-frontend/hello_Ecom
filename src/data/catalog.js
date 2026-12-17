@@ -1,5 +1,5 @@
 const DEFAULT_API_BASE_URL = 'https://app.hellobdbazar.com';
-const DEFAULT_SITE_CONFIG_API_URL = 'https://app.nextgenitsolutionbd.com';
+const DEFAULT_SITE_CONFIG_API_URL = 'https://app.hellobdbazar.com';
 
 /** Return normalized API base URL from env or default live backend URL. */
 export const getApiBaseUrl = () =>
