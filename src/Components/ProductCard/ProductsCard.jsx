@@ -2,17 +2,83 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FaShoppingCart } from 'react-icons/fa';
 import { MdOutlineShoppingBag } from 'react-icons/md';
+import { toast } from 'react-toastify';
 import { useCart } from '../../Context/CartContext';
 import {
   handleImageError,
   isProductOutOfStock,
+  isVariantOutOfStock,
   resolveImageUrl,
 } from '../../data/catalog';
+import { fetchProductDetails } from '../../services/api';
 import OrderModal from '../Modal/OrderModal';
+import VariantSelectModal from '../Modal/VariantSelectModal';
+
+const buildVariantCartItem = (product, variant) => {
+  const unitPrice = Number(variant.price);
+  return {
+    ...product,
+    image: variant.image || product.image,
+    sale_price: unitPrice,
+    discountPrice: unitPrice,
+    variant_id: variant.id,
+    variant_name: variant.name,
+    product_type: 'variant',
+    stock_quantity: Number(variant.stock_quantity ?? 0),
+    in_stock: !isVariantOutOfStock(variant),
+  };
+};
 
 const ProductCard = ({ product }) => {
   const { addToCart } = useCart();
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
+  const [variantModalProduct, setVariantModalProduct] = useState(null);
+  const [addingToCart, setAddingToCart] = useState(false);
+
+  const handleAddToCart = async () => {
+    if (outOfStock || addingToCart) return;
+
+    const needsVariantLookup =
+      product.product_type === 'variant' ||
+      (Array.isArray(product.variants) && product.variants.length > 0);
+
+    if (!needsVariantLookup) {
+      addToCart(product);
+      return;
+    }
+
+    try {
+      setAddingToCart(true);
+      const details = await fetchProductDetails(product.slug || product.id, {
+        forceRefresh: true,
+      });
+      const resolved = details || product;
+      const variants = Array.isArray(resolved.variants)
+        ? resolved.variants
+        : [];
+
+      if (variants.length === 1) {
+        addToCart(buildVariantCartItem(resolved, variants[0]));
+      } else if (variants.length > 1) {
+        setVariantModalProduct(resolved);
+      } else {
+        addToCart(resolved);
+      }
+    } catch {
+      const fallbackVariants = Array.isArray(product.variants)
+        ? product.variants
+        : [];
+      if (fallbackVariants.length === 1) {
+        addToCart(buildVariantCartItem(product, fallbackVariants[0]));
+      } else if (fallbackVariants.length > 1) {
+        setVariantModalProduct(product);
+      } else {
+        toast.error('অপশন লোড করতে সমস্যা হয়েছে। অনুগ্রহ করে প্রোডাক্ট পেজ থেকে নির্বাচন করুন।');
+      }
+    } finally {
+      setAddingToCart(false);
+    }
+  };
 
   // Calculate discount if sale_price exists and is lower than price
   const discount =
@@ -106,11 +172,12 @@ const ProductCard = ({ product }) => {
             </button>
             <button
               type="button"
-              onClick={() => addToCart(product)}
-              className="flex-1 bg-sec-500 text-white py-2.5 px-3 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-sec-hover-500 cursor-pointer shadow-sm whitespace-nowrap"
+              disabled={addingToCart}
+              onClick={handleAddToCart}
+              className="flex-1 bg-sec-500 text-white py-2.5 px-3 rounded-lg text-sm font-medium flex items-center justify-center gap-1.5 transition-all duration-200 hover:bg-sec-hover-500 disabled:opacity-70 disabled:cursor-wait cursor-pointer shadow-sm whitespace-nowrap"
             >
               <FaShoppingCart className="text-xs" />
-              <span>Cart</span>
+              <span>{addingToCart ? '...' : 'Cart'}</span>
             </button>
           </>
         )}
@@ -121,6 +188,21 @@ const ProductCard = ({ product }) => {
           isOpen={isOrderModalOpen}
           onClose={() => setIsOrderModalOpen(false)}
           product={product}
+        />
+      )}
+
+      {variantModalProduct && (
+        <VariantSelectModal
+          isOpen={Boolean(variantModalProduct)}
+          onClose={() => setVariantModalProduct(null)}
+          product={variantModalProduct}
+          onConfirm={(variant, quantity) => {
+            addToCart(
+              buildVariantCartItem(variantModalProduct, variant),
+              quantity
+            );
+            setVariantModalProduct(null);
+          }}
         />
       )}
     </div>

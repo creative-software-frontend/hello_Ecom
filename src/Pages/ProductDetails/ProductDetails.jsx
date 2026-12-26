@@ -132,6 +132,8 @@ const ProductDetails = () => {
       discountPrice: unitPrice,
       sale_price: unitPrice,
       brand: product.brand || product.category || 'Unknown Brand',
+      product_type: product.product_type,
+      variants: Array.isArray(product.variants) ? product.variants : [],
       variant_id: selectedVariant?.id ?? null,
       variant_name: selectedVariant?.name ?? null,
       stock_quantity: selectedVariant

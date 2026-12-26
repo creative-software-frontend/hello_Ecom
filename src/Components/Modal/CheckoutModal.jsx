@@ -7,12 +7,14 @@ import {
   getAvailableStock,
   handleImageError,
   isProductOutOfStock,
+  isVariantOutOfStock,
   resolveImageUrl,
 } from '../../data/catalog';
 import { createOrder, fetchDeliveryFee } from '../../services/api';
 
 const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
-  const { removeFromCart, clearCart, syncCartStock } = useCart();
+  const { removeFromCart, updateItemVariant, clearCart, syncCartStock } =
+    useCart();
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
     name: '',
@@ -80,6 +82,15 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
     return { out, avail, overLimit };
   };
 
+  const needsVariantSelection = item => {
+    const hasVariants =
+      item.product_type === 'variant' ||
+      (Array.isArray(item.variants) && item.variants.length > 0);
+    return hasVariants && !item.variant_id;
+  };
+
+  const hasVariantIssue = cartItems.some(needsVariantSelection);
+
   const hasStockIssue = cartItems.some(item => {
     const { out, overLimit } = getItemStockState(item);
     return out || overLimit;
@@ -111,6 +122,13 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
       return;
     }
 
+    if (hasVariantIssue) {
+      toast.warning(
+        'অর্ডার করতে অনুগ্রহ করে প্রতিটি পণ্যের ভ্যারিয়েন্ট নির্বাচন করুন।'
+      );
+      return;
+    }
+
     if (hasStockIssue) {
       toast.error('কার্টে স্টক আউট পণ্য আছে। অর্ডার করতে সেগুলো Delete করুন।');
       return;
@@ -120,6 +138,12 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
       setSubmitting(true);
       const syncedItems = await syncCartStock();
       const latestItems = Array.isArray(syncedItems) ? syncedItems : cartItems;
+      if (latestItems.some(needsVariantSelection)) {
+        toast.warning(
+          'অর্ডার করতে অনুগ্রহ করে প্রতিটি পণ্যের ভ্যারিয়েন্ট নির্বাচন করুন।'
+        );
+        return;
+      }
       const stockProblem = latestItems.some(item => {
         const { out, overLimit } = getItemStockState(item);
         return out || overLimit;
@@ -192,71 +216,226 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
           {cartItems.map(item => {
             const key = getKey(item);
             const { out, avail, overLimit } = getItemStockState(item);
+            const missingVariant = needsVariantSelection(item);
+            const itemVariants = Array.isArray(item.variants)
+              ? item.variants
+              : [];
+            const activeVariantObj =
+              itemVariants.find(
+                v => Number(v.id) === Number(item.variant_id)
+              ) || null;
+            const showVariantPicker = itemVariants.length > 0;
+
+            const optionKeys = Array.from(
+              new Set(
+                itemVariants.flatMap(v =>
+                  v?.options && typeof v.options === 'object'
+                    ? Object.keys(v.options)
+                    : []
+                )
+              )
+            );
+            const hasStructuredOptions = optionKeys.length > 0;
+            const currentOptions =
+              activeVariantObj?.options &&
+              typeof activeVariantObj.options === 'object'
+                ? activeVariantObj.options
+                : {};
+
+            const handleSelectOption = (optionKey, optionValue) => {
+              const desired = { ...currentOptions, [optionKey]: optionValue };
+              const exact = itemVariants.find(v =>
+                optionKeys.every(
+                  k =>
+                    desired[k] === undefined ||
+                    String(v?.options?.[k]) === String(desired[k])
+                )
+              );
+              if (exact && !isVariantOutOfStock(exact)) {
+                updateItemVariant(key, exact);
+                return;
+              }
+              const fallback =
+                itemVariants.find(
+                  v =>
+                    String(v?.options?.[optionKey]) === String(optionValue) &&
+                    !isVariantOutOfStock(v)
+                ) ||
+                exact ||
+                itemVariants.find(
+                  v => String(v?.options?.[optionKey]) === String(optionValue)
+                );
+              if (fallback) {
+                updateItemVariant(key, fallback);
+              }
+            };
+
             return (
               <div
                 key={key}
-                className={`flex items-center p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150 ${
-                  out ? 'bg-red-50/40' : ''
+                className={`p-4 border-b border-gray-100 hover:bg-gray-50 transition-colors duration-150 ${
+                  out ? 'bg-red-50/40' : missingVariant ? 'bg-amber-50/40' : ''
                 }`}
               >
-                <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
-                  <img
-                    src={resolveImageUrl(item.image, 'product')}
-                    alt={item.title || item.name}
-                    referrerPolicy="no-referrer"
-                    onError={handleImageError}
-                    className={`w-full h-full object-cover ${out ? 'opacity-60' : ''}`}
-                  />
+                <div className="flex items-center">
+                  <div className="flex-shrink-0 w-14 h-14 bg-gray-200 rounded-md overflow-hidden">
+                    <img
+                      src={resolveImageUrl(item.image, 'product')}
+                      alt={item.title || item.name}
+                      referrerPolicy="no-referrer"
+                      onError={handleImageError}
+                      className={`w-full h-full object-cover ${out ? 'opacity-60' : ''}`}
+                    />
+                  </div>
+
+                  <div className="ml-3 flex-1 min-w-0">
+                    <div className="flex items-center flex-wrap gap-1.5">
+                      <h5 className="text-sm font-medium text-gray-800 truncate">
+                        {item.title || item.name}
+                      </h5>
+                      {item.variant_name && (
+                        <span className="bg-green-50 text-sec-500 border border-green-200 text-[11px] font-semibold px-2 py-0.5 rounded">
+                          {item.variant_name}
+                        </span>
+                      )}
+                      {missingVariant && (
+                        <span className="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded">
+                          ভ্যারিয়েন্ট নির্বাচন করুন
+                        </span>
+                      )}
+                      {out && (
+                        <span className="bg-red-100 text-red-700 text-[11px] font-semibold px-2 py-0.5 rounded">
+                          Stock Out
+                        </span>
+                      )}
+                      {overLimit && (
+                        <span className="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded">
+                          মাত্র {avail}টি স্টকে আছে
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      {item.brand?.name ||
+                        item.brand ||
+                        item.category?.name ||
+                        item.category ||
+                        'hello bd bazar Product'}
+                    </p>
+                    <div className="flex items-center justify-between mt-1">
+                      <span>
+                        <span className="mr-5">x {item.quantity || 1}</span>৳
+                        <span className="ml-0.5">
+                          {(
+                            (item.sale_price ??
+                              item.discountPrice ??
+                              item.price ??
+                              0) * (item.quantity || 1)
+                          ).toFixed(2)}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => removeFromCart(key)}
+                    className="ml-2 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors duration-150 flex justify-center items-center gap-2"
+                    aria-label="Remove item"
+                  >
+                    <p>Delete </p>
+                    <FaTrash size={14} />
+                  </button>
                 </div>
 
-                <div className="ml-3 flex-1 min-w-0">
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    <h5 className="text-sm font-medium text-gray-800 truncate">
-                      {item.title || item.name}
-                    </h5>
-                    {out && (
-                      <span className="bg-red-100 text-red-700 text-[11px] font-semibold px-2 py-0.5 rounded">
-                        Stock Out
-                      </span>
-                    )}
-                    {overLimit && (
-                      <span className="bg-amber-100 text-amber-800 text-[11px] font-semibold px-2 py-0.5 rounded">
-                        মাত্র {avail}টি স্টকে আছে
-                      </span>
+                {showVariantPicker && (
+                  <div className="mt-2.5 ml-17 space-y-2">
+                    {hasStructuredOptions ? (
+                      optionKeys.map(optionKey => {
+                        const values = Array.from(
+                          new Set(
+                            itemVariants
+                              .map(v => v?.options?.[optionKey])
+                              .filter(val => val !== undefined && val !== null && val !== '')
+                          )
+                        );
+                        return (
+                          <div
+                            key={optionKey}
+                            className="flex items-center flex-wrap gap-1.5"
+                          >
+                            <span className="text-xs font-medium text-gray-600 mr-1">
+                              {optionKey}:
+                            </span>
+                            {values.map(val => {
+                              const isSelected =
+                                String(currentOptions[optionKey]) ===
+                                String(val);
+                              const matchingVariants = itemVariants.filter(
+                                v =>
+                                  String(v?.options?.[optionKey]) ===
+                                  String(val)
+                              );
+                              const hasInStock = matchingVariants.some(
+                                v => !isVariantOutOfStock(v)
+                              );
+                              return (
+                                <button
+                                  key={String(val)}
+                                  type="button"
+                                  disabled={!hasInStock}
+                                  onClick={() =>
+                                    handleSelectOption(optionKey, val)
+                                  }
+                                  className={`px-2.5 py-1 rounded border text-xs font-medium transition-colors ${
+                                    isSelected
+                                      ? 'border-sec-500 bg-green-50 text-sec-500'
+                                      : !hasInStock
+                                        ? 'border-gray-200 bg-gray-100 text-gray-400 line-through cursor-not-allowed'
+                                        : 'border-gray-300 bg-white text-gray-700 hover:border-sec-500'
+                                  }`}
+                                >
+                                  {String(val)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div>
+                        <p className="text-xs text-gray-600 mb-1.5">
+                          {missingVariant
+                            ? 'একটি অপশন নির্বাচন করুন:'
+                            : 'অপশন / সাইজ:'}
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {itemVariants.map(variant => {
+                            const vOut = isVariantOutOfStock(variant);
+                            const isSelected =
+                              Number(item.variant_id) === Number(variant.id);
+                            return (
+                              <button
+                                key={variant.id}
+                                type="button"
+                                disabled={vOut}
+                                onClick={() => updateItemVariant(key, variant)}
+                                className={`px-2.5 py-1 rounded border text-xs font-medium transition-colors ${
+                                  isSelected
+                                    ? 'border-sec-500 bg-green-50 text-sec-500'
+                                    : vOut
+                                      ? 'border-gray-200 bg-gray-100 text-gray-400 line-through cursor-not-allowed'
+                                      : 'border-gray-300 bg-white text-gray-700 hover:border-sec-500'
+                                }`}
+                              >
+                                {variant.name} (৳{variant.price})
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500">
-                    {item.variant_name ||
-                      item.brand?.name ||
-                      item.brand ||
-                      item.category?.name ||
-                      item.category ||
-                      'hello bd bazar Product'}
-                  </p>
-                  <div className="flex items-center justify-between mt-1">
-                    <span>
-                      <span className="mr-5">x {item.quantity || 1}</span>৳
-                      <span className="ml-0.5">
-                        {(
-                          (item.sale_price ??
-                            item.discountPrice ??
-                            item.price ??
-                            0) * (item.quantity || 1)
-                        ).toFixed(2)}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => removeFromCart(key)}
-                  className="ml-2 p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full transition-colors duration-150 flex justify-center items-center gap-2"
-                  aria-label="Remove item"
-                >
-                  <p>Delete </p>
-                  <FaTrash size={14} />
-                </button>
+                )}
               </div>
             );
           })}
@@ -371,6 +550,12 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
             </div>
           </div>
 
+          {hasVariantIssue && (
+            <div className="mb-4 p-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">
+              অর্ডার করতে অনুগ্রহ করে উপরে পণ্যের ভ্যারিয়েন্ট (সাইজ/কালার) নির্বাচন করুন।
+            </div>
+          )}
+
           {hasStockIssue && (
             <div className="mb-4 p-3 rounded-md bg-red-50 border border-red-200 text-red-700 text-sm font-medium">
               কার্টে স্টক আউট বা স্টকের চেয়ে বেশি পণ্য আছে। অর্ডার করতে অনুগ্রহ করে সেগুলো Delete করুন।
@@ -391,6 +576,7 @@ const CheckoutModal = ({ isOpen, onClose, cartItems }) => {
                 submitting ||
                 checkingStock ||
                 cartItems.length === 0 ||
+                hasVariantIssue ||
                 hasStockIssue
               }
               className="flex-1 bg-primary-500 hover:bg-sec-hover-500 disabled:opacity-60 disabled:cursor-not-allowed text-white py-2.5 rounded-md font-medium transition-colors"

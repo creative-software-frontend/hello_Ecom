@@ -32,6 +32,72 @@ const readStoredCart = () => {
 
 const buildCartKey = item => `${item.id}_${item.variant_id ?? 'default'}`;
 
+const getVariantsSignature = variants =>
+  Array.isArray(variants)
+    ? variants
+        .map(v => `${v.id}:${v.name}:${v.price}:${v.stock_quantity}`)
+        .join('|')
+    : '';
+
+const applyVariantToItem = (item, variant) => {
+  const unitPrice = Number(
+    variant.price ?? item.sale_price ?? item.discountPrice ?? item.price ?? 0
+  );
+  const stockQty =
+    variant.stock_quantity !== undefined && variant.stock_quantity !== null
+      ? Number(variant.stock_quantity)
+      : null;
+  const inStock = !isVariantOutOfStock(variant);
+  const currentQty = Math.max(1, Number(item.quantity || 1));
+  const nextQty =
+    stockQty !== null && stockQty > 0
+      ? Math.min(currentQty, stockQty)
+      : currentQty;
+
+  return {
+    ...item,
+    image: variant.image || item.image,
+    sale_price: unitPrice,
+    discountPrice: unitPrice,
+    variant_id: variant.id,
+    variant_name: variant.name,
+    cartKey: `${item.id}_${variant.id}`,
+    stock_quantity: stockQty,
+    in_stock: inStock,
+    quantity: nextQty,
+  };
+};
+
+const mergeCartItems = items => {
+  const merged = [];
+  const indexByKey = new Map();
+
+  for (const item of items) {
+    const key = item.cartKey || buildCartKey(item);
+    if (!indexByKey.has(key)) {
+      indexByKey.set(key, merged.length);
+      merged.push({ ...item, cartKey: key });
+    } else {
+      const idx = indexByKey.get(key);
+      const existing = merged[idx];
+      const combinedQty =
+        Number(existing.quantity || 1) + Number(item.quantity || 1);
+      const avail = getAvailableStock(item);
+      const nextQty =
+        avail !== null && avail > 0
+          ? Math.min(combinedQty, avail)
+          : combinedQty;
+      merged[idx] = {
+        ...existing,
+        ...item,
+        cartKey: key,
+        quantity: nextQty,
+      };
+    }
+  }
+  return merged;
+};
+
 // 2. Provider তৈরি করা
 export const CartProvider = ({ children }) => {
   const [cartItems, setCartItems] = useState(readStoredCart);
@@ -70,36 +136,70 @@ export const CartProvider = ({ children }) => {
     if (detailsByKey.size === 0) return current;
 
     let changed = false;
-    const nextItems = current.map(item => {
+    const mappedItems = current.map(item => {
       const details = detailsByKey.get(String(item.slug || item.id));
       if (!details) return item;
 
+      const latestVariants = Array.isArray(details.variants)
+        ? details.variants
+        : [];
+      const latestType = details.product_type || item.product_type;
+      const variantsChanged =
+        getVariantsSignature(item.variants) !==
+        getVariantsSignature(latestVariants);
+
+      // Auto-select the sole variant for items added before variant selection was enforced.
+      if (!item.variant_id && latestVariants.length === 1) {
+        changed = true;
+        return applyVariantToItem(
+          {
+            ...item,
+            product_type: latestType,
+            variants: latestVariants,
+          },
+          latestVariants[0]
+        );
+      }
+
       let nextStock = details.stock_quantity;
       let nextInStock = !isProductOutOfStock(details);
+      let nextPrice = item.sale_price;
+      let nextDiscountPrice = item.discountPrice;
 
-      if (item.variant_id && Array.isArray(details.variants)) {
-        const matched = details.variants.find(
+      if (item.variant_id && latestVariants.length > 0) {
+        const matched = latestVariants.find(
           v => Number(v.id) === Number(item.variant_id)
         );
         if (matched) {
           nextStock = Number(matched.stock_quantity ?? 0);
           nextInStock = !isVariantOutOfStock(matched);
+          const matchedPrice = Number(matched.price ?? item.sale_price ?? item.price ?? 0);
+          nextPrice = matchedPrice;
+          nextDiscountPrice = matchedPrice;
         } else {
           nextStock = 0;
           nextInStock = false;
         }
-      } else if (Array.isArray(details.variants) && details.variants.length > 0) {
+      } else if (latestVariants.length > 0) {
         nextStock = getAvailableStock(details);
         nextInStock = !isProductOutOfStock(details);
       }
 
       if (
         item.stock_quantity !== nextStock ||
-        item.in_stock !== nextInStock
+        item.in_stock !== nextInStock ||
+        item.product_type !== latestType ||
+        item.sale_price !== nextPrice ||
+        item.discountPrice !== nextDiscountPrice ||
+        variantsChanged
       ) {
         changed = true;
         return {
           ...item,
+          product_type: latestType,
+          variants: latestVariants,
+          sale_price: nextPrice,
+          discountPrice: nextDiscountPrice,
           stock_quantity: nextStock,
           in_stock: nextInStock,
         };
@@ -107,6 +207,7 @@ export const CartProvider = ({ children }) => {
       return item;
     });
 
+    const nextItems = changed ? mergeCartItems(mappedItems) : current;
     if (changed) {
       setCartItems(nextItems);
     }
@@ -231,6 +332,23 @@ export const CartProvider = ({ children }) => {
     );
   };
 
+  // Update selected variant for a cart item (merging if duplicate variant exists)
+  const updateItemVariant = useCallback((targetKey, variant) => {
+    if (!variant) return;
+    if (isVariantOutOfStock(variant)) {
+      toast.error('দুঃখিত, এই অপশনটি বর্তমানে স্টক আউট।');
+      return;
+    }
+    setCartItems(prev => {
+      const updated = prev.map(item =>
+        (item.cartKey || buildCartKey(item)) === targetKey
+          ? applyVariantToItem(item, variant)
+          : item
+      );
+      return mergeCartItems(updated);
+    });
+  }, []);
+
   const clearCart = () => setCartItems([]);
 
   const totalQuantity = cartItems.reduce(
@@ -248,6 +366,7 @@ export const CartProvider = ({ children }) => {
         addToCart,
         removeFromCart,
         updateQuantity,
+        updateItemVariant,
         clearCart,
         syncCartStock,
       }}
